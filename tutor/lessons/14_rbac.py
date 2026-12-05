@@ -65,13 +65,13 @@ def check_client(k):
 
 
 def check_nodes(k):
-    cr = require(k, "clusterrole", "k8slearn-node-reader", ns=None, what="ClusterRole")
+    cr = require(k, "clusterrole", "k8stutor-node-reader", ns=None, what="ClusterRole")
     verbs = {v for r in cr.get("rules") or [] if "nodes" in r.get("resources", []) for v in r.get("verbs", [])}
     if not verbs:
-        fail("ClusterRole `k8slearn-node-reader` has no rule for `nodes`.")
+        fail("ClusterRole `k8stutor-node-reader` has no rule for `nodes`.")
     if "*" in verbs or verbs - READ_VERBS:
-        fail(f"ClusterRole `k8slearn-node-reader` allows {sorted(verbs)} on nodes; keep it to get, list and watch.")
-    require(k, "clusterrolebinding", "k8slearn-viewer-nodes", ns=None, what="ClusterRoleBinding")
+        fail(f"ClusterRole `k8stutor-node-reader` allows {sorted(verbs)} on nodes; keep it to get, list and watch.")
+    require(k, "clusterrolebinding", "k8stutor-viewer-nodes", ns=None, what="ClusterRoleBinding")
     if not k.can_i("list", "nodes", SA, ns=None):
         fail("`viewer` still cannot list nodes. Does the ClusterRoleBinding name ServiceAccount `rbac/viewer`?")
     return "`viewer` can list nodes cluster-wide."
@@ -118,8 +118,8 @@ LESSON = Lesson(
     namespace=NS,
     files={"role.yaml": ROLE_YAML, "client.yaml": CLIENT_YAML},
     cleanup="""
-kubectl delete clusterrolebinding k8slearn-viewer-nodes --ignore-not-found
-kubectl delete clusterrole k8slearn-node-reader --ignore-not-found
+kubectl delete clusterrolebinding k8stutor-viewer-nodes --ignore-not-found
+kubectl delete clusterrole k8stutor-node-reader --ignore-not-found
 """,
     steps=[
         Page(
@@ -342,8 +342,8 @@ kubectl wait --for=condition=Ready pod/client --timeout=90s
             ClusterRole and a ClusterRoleBinding:
 
             ```
-            kubectl create clusterrole k8slearn-node-reader --verb=get,list,watch --resource=nodes
-            kubectl create clusterrolebinding k8slearn-viewer-nodes --clusterrole=k8slearn-node-reader --serviceaccount=rbac:viewer
+            kubectl create clusterrole k8stutor-node-reader --verb=get,list,watch --resource=nodes
+            kubectl create clusterrolebinding k8stutor-viewer-nodes --clusterrole=k8stutor-node-reader --serviceaccount=rbac:viewer
             kubectl auth can-i list nodes --as=system:serviceaccount:rbac:viewer
             ```
 
@@ -355,8 +355,8 @@ kubectl wait --for=condition=Ready pod/client --timeout=90s
             """,
             check=check_nodes,
             solution="""
-kubectl create clusterrole k8slearn-node-reader --verb=get,list,watch --resource=nodes
-kubectl create clusterrolebinding k8slearn-viewer-nodes --clusterrole=k8slearn-node-reader --serviceaccount=rbac:viewer
+kubectl create clusterrole k8stutor-node-reader --verb=get,list,watch --resource=nodes
+kubectl create clusterrolebinding k8stutor-viewer-nodes --clusterrole=k8stutor-node-reader --serviceaccount=rbac:viewer
 """,
             hints=[
                 "Run the two `kubectl create` commands from the text, with exactly those names.",

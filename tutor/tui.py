@@ -218,7 +218,7 @@ class Dashboard(Screen):
         c = self.course
         done, total = c.course_progress()
         lessons_done = sum(c.lesson_complete(l) for l in c.lessons)
-        head = Text("k8slearn", style="bold cyan")
+        head = Text("k8stutor", style="bold cyan")
         head.append("   Course progress ", style="bold")
         head.append(f"{pct(done, total):>3}%  ", style="bold green")
         head.append_text(bar(done, total, 40))
@@ -954,7 +954,7 @@ class LessonScreen(Screen):
         d = self.course.lesson_dir()
         d.mkdir(parents=True, exist_ok=True)
         sh = os.environ.get("SHELL", "/bin/bash")
-        envs = [f"KUBECONFIG={KUBECONFIG}", "K8SLEARN=1"]
+        envs = [f"KUBECONFIG={KUBECONFIG}", "K8STUTOR=1"]
         if os.environ.get("REX_BLOCK") and shutil.which("rex"):
             cmd = ["rex", "run", "--split=below", "--ratio", "40", "-b", os.environ["REX_BLOCK"],
                    "--shell=none", "--", "env", *envs, "sh", "-c", 'cd "$1" && exec "$2"', "sh", str(d), sh]
@@ -964,7 +964,7 @@ class LessonScreen(Screen):
             with self.app.suspend():
                 print(f"Shell in {d} with KUBECONFIG={KUBECONFIG}. Type `exit` to return to the tutor.\n")
                 e = env()
-                e["K8SLEARN"] = "1"
+                e["K8STUTOR"] = "1"
                 subprocess.run([sh], cwd=d, env=e)
             return
         r = subprocess.run(cmd, capture_output=True, text=True)
@@ -1016,7 +1016,7 @@ CommandPalette > Vertical { width: 80; max-width: 90%; }
 
 
 class TutorApp(App):
-    TITLE = "k8slearn"
+    TITLE = "k8stutor"
     CSS = CSS
 
     def __init__(self):

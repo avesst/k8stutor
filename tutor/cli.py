@@ -14,10 +14,10 @@ from .kube import CLUSTER, KIND_CONFIG, KUBECONFIG, STATE_DIR, Kube, KubeError, 
 from .lesson import Fail, Quiz, Task
 
 USAGE = """\
-Usage: k8slearn                      start the tutor
-       k8slearn status               show the current lesson and step
-       k8slearn cluster up|down|status
-       k8slearn selftest [LESSON ...] [--keep]
+Usage: k8stutor                      start the tutor
+       k8stutor status               show the current lesson and step
+       k8stutor cluster up|down|status
+       k8stutor selftest [LESSON ...] [--keep]
 """
 
 
@@ -69,12 +69,12 @@ def cluster_cmd(args: list[str], course: Course | None = None) -> int:
         return r.returncode
     if sub == "status":
         if not cluster_exists():
-            ui.info("No cluster. Create it with `k8slearn cluster up`.")
+            ui.info("No cluster. Create it with `k8stutor cluster up`.")
             return 1
         r = Kube().kubectl("get", "nodes", "-o", "wide")
         print(r.stdout or r.stderr)
         return r.returncode
-    ui.bad("Usage: k8slearn cluster up|down|status")
+    ui.bad("Usage: k8stutor cluster up|down|status")
     return 2
 
 

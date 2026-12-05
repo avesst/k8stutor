@@ -271,7 +271,7 @@ kubectl wait --for=condition=Ready pod/hello --timeout=90s
             where most links end. A bare Pod has only these:
 
             ```diagram
-             (nothing) ━━owns━━▶ Pod web ──refers to──▶ Node k8slearn-worker2
+             (nothing) ━━owns━━▶ Pod web ──refers to──▶ Node @cluster@-worker2
                                  ▲                           ▲ written by the scheduler
                       kubelet on that node starts it via containerd
             ```

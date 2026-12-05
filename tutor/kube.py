@@ -7,13 +7,27 @@ import os
 import subprocess
 from pathlib import Path
 
-CLUSTER = os.environ.get("K8SLEARN_CLUSTER", "k8slearn")
+_STATE_HOME = Path(os.environ.get("XDG_STATE_HOME", Path.home() / ".local" / "state"))
+STATE_ROOT = _STATE_HOME / "k8stutor"
+# Until the project was renamed it was called k8slearn; move its state over once.
+_OLD_ROOT = _STATE_HOME / "k8slearn"
+if _OLD_ROOT.is_dir() and not STATE_ROOT.exists():
+    _OLD_ROOT.rename(STATE_ROOT)
+
+
+def _cluster_name() -> str:
+    for var in ("K8STUTOR_CLUSTER", "K8SLEARN_CLUSTER"):
+        if os.environ.get(var):
+            return os.environ[var]
+    # A kind cluster cannot be renamed, so keep using one created under the old name.
+    if (STATE_ROOT / "k8slearn" / "kubeconfig").exists():
+        return "k8slearn"
+    return "k8stutor"
+
+
+CLUSTER = _cluster_name()
 CONTEXT = f"kind-{CLUSTER}"
-STATE_DIR = (
-    Path(os.environ.get("XDG_STATE_HOME", Path.home() / ".local" / "state"))
-    / "k8slearn"
-    / CLUSTER
-)
+STATE_DIR = STATE_ROOT / CLUSTER
 KUBECONFIG = STATE_DIR / "kubeconfig"
 PROJECT_DIR = Path(__file__).resolve().parent.parent
 KIND_CONFIG = Path(__file__).resolve().parent / "kind-cluster.yaml"
@@ -30,7 +44,7 @@ def env() -> dict[str, str]:
     """Environment for every kubectl/kind call: the tutor's kubeconfig only."""
     e = dict(os.environ)
     e["KUBECONFIG"] = str(KUBECONFIG)
-    e["K8SLEARN_CLUSTER"] = CLUSTER
+    e["K8STUTOR_CLUSTER"] = CLUSTER
     return e
 
 
@@ -72,7 +86,7 @@ class Kube:
     def _raise(r: subprocess.CompletedProcess):
         msg = r.stderr.strip() or r.stdout.strip()
         if "connection refused" in msg or "no such host" in msg or "context" in msg and "does not exist" in msg:
-            raise KubeError("Cannot reach the cluster. Start it with: ./k8slearn cluster up")
+            raise KubeError("Cannot reach the cluster. Start it with: ./k8stutor cluster up")
         raise KubeError(msg)
 
     def get(self, kind: str, name: str, ns=_NS) -> dict | None:

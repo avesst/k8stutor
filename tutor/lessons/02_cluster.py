@@ -66,7 +66,7 @@ LESSON = Lesson(
             a Docker container that runs its own systemd, kubelet and containerd. Try:
 
             ```
-            !docker ps --filter name=k8slearn
+            !docker ps --filter name=@cluster@
             ```
             """,
         ),
@@ -110,7 +110,7 @@ LESSON = Lesson(
             which runtime is installed. You can even look inside a node:
 
             ```
-            !docker exec k8slearn-worker crictl ps
+            !docker exec @cluster@-worker crictl ps
             ```
             """,
         ),
@@ -134,7 +134,7 @@ LESSON = Lesson(
             a directory, much as systemd reads unit files:
 
             ```
-            !docker exec k8slearn-control-plane ls /etc/kubernetes/manifests
+            !docker exec @cluster@-control-plane ls /etc/kubernetes/manifests
             ```
             """,
         ),

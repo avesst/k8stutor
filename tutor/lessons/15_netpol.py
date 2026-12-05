@@ -52,7 +52,7 @@ def check_monitoring(k):
 
 SETUP = f"""
 kubectl create namespace {OTHER} --dry-run=client -o yaml | kubectl apply -f -
-kubectl label namespace {OTHER} k8slearn=lesson --overwrite
+kubectl label namespace {OTHER} k8stutor=lesson --overwrite
 kubectl apply -n {NS} -f - <<'EOF'
 apiVersion: apps/v1
 kind: Deployment

@@ -204,7 +204,7 @@ class Course:
         k = Kube()
         if l.namespace:
             k.kubectl("create", "namespace", l.namespace)
-            k.kubectl("label", "namespace", l.namespace, "k8slearn=lesson", "--overwrite")
+            k.kubectl("label", "namespace", l.namespace, "k8stutor=lesson", "--overwrite")
         k.kubectl("config", "set-context", CONTEXT, f"--namespace={l.namespace or 'default'}")
         if l.id not in self.p["started"]:
             if l.setup.strip():

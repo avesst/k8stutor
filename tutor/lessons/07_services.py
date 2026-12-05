@@ -357,7 +357,7 @@ sleep 3
             possibly on a different node. To see those rules yourself:
 
             ```
-            !docker exec k8slearn-worker iptables-save | grep 30080
+            !docker exec @cluster@-worker iptables-save | grep 30080
             ```
 
             (If kube-proxy runs in nftables mode, try `nft list ruleset | grep 30080`.)

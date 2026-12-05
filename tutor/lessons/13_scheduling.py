@@ -285,7 +285,7 @@ LESSON = Lesson(
             control plane) with `disk=ssd`:
 
             ```
-            kubectl label node k8slearn-worker disk=ssd
+            kubectl label node @cluster@-worker disk=ssd
             kubectl get nodes -L disk
             ```
             """,
@@ -352,8 +352,8 @@ kubectl rollout status deployment/fast --timeout=90s
             (so other Pods stay off it):
 
             ```
-            kubectl label node k8slearn-worker2 dedicated=batch
-            kubectl taint node k8slearn-worker2 dedicated=batch:NoSchedule
+            kubectl label node @cluster@-worker2 dedicated=batch
+            kubectl taint node @cluster@-worker2 dedicated=batch:NoSchedule
             ```
 
             ```diagram
