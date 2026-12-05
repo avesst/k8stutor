@@ -374,5 +374,45 @@ kubectl wait --for=condition=Ready pod/db --timeout=90s
             follow a Pod to another node.
             """,
         ),
+        Page(
+            title="How this connects",
+            text="""
+            Storage is a chain of **refers to** links, with a controller filling in
+            the end of it:
+
+            ```diagram
+             Pod ──refers to──▶ PersistentVolumeClaim data ──bound to──▶ PersistentVolume pvc-1a2b
+                                          │                                    ▲
+                                          └── names a StorageClass ──▶ provisioner creates it
+            ```
+
+            The claim is your request ("1 Gi, ReadWriteOnce"); the volume is the
+            actual disk. Neither is owned by the Pod, which is why the data survived
+            when you deleted the Pod. With `WaitForFirstConsumer` the claim waits for
+            a Pod, so the volume is created on the node where that Pod is scheduled.
+            """,
+        ),
+        Quiz(
+            title="Recall: binding",
+            text="""
+            A Pod names a PersistentVolumeClaim. Which kind of object is the claim bound
+            to?
+            """,
+            answers=["persistentvolume", "pv", "persistent volume", "a persistentvolume", "a pv"],
+            explain="""
+            A PersistentVolume, created by the StorageClass's provisioner in this
+            cluster.
+            """,
+        ),
+        Quiz(
+            title="Recall: making disks",
+            text="""
+            Which kind of object tells Kubernetes how to create new volumes on demand?
+            """,
+            answers=["storageclass", "storage class", "sc"],
+            explain="""
+            The StorageClass names a provisioner and its parameters.
+            """,
+        ),
     ],
 )

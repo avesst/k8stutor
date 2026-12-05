@@ -369,5 +369,56 @@ kubectl rollout status deployment/api --timeout=90s
             ```
             """,
         ),
+        Page(
+            title="How this connects",
+            text="""
+            Probes connect the kubelet to the rest of the chain you already know:
+
+            ```diagram
+             kubelet runs readinessProbe ──▶ Pod condition Ready=True/False
+                                                    │
+                          EndpointSlice lists only Ready Pods ──▶ Service traffic  (lesson 7)
+                          Deployment waits for Ready during a rollout             (lesson 6)
+
+             kubelet runs livenessProbe ──fails──▶ kubelet restarts the container
+            ```
+
+            Readiness takes a Pod out of rotation and leaves it alone. Liveness
+            restarts it. Confusing the two is a common cause of restart loops, as you
+            saw with the bad liveness probe.
+            """,
+        ),
+        Quiz(
+            title="Recall: who probes",
+            text="""
+            Which component runs the probes?
+            """,
+            answers=["kubelet", "the kubelet"],
+            explain="""
+            The kubelet on the Pod's node. The API server only stores the result.
+            """,
+        ),
+        Quiz(
+            title="Recall: readiness",
+            text="""
+            A readiness probe starts failing. Does the container get restarted? (yes or
+            no)
+            """,
+            answers=["no", "n"],
+            explain="""
+            No. The Pod just stops receiving traffic until the probe passes again.
+            """,
+        ),
+        Quiz(
+            title="Recall: where it disappears",
+            text="""
+            A Pod's readiness probe fails. From which kind of object does its IP
+            disappear?
+            """,
+            answers=["endpointslice", "endpointslices", "endpoint slice", "endpoints"],
+            explain="""
+            The EndpointSlice; so the Service stops sending it traffic.
+            """,
+        ),
     ],
 )

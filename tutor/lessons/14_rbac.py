@@ -1,6 +1,6 @@
 import json
 
-from tutor.lesson import Lesson, Page, Quiz, Task, fail, require, require_pod_ready, pod_spec
+from tutor.lesson import Lesson, Page, Quiz, Task, fail, pod_spec, require, require_pod_ready
 
 NS = "rbac"
 SA = f"system:serviceaccount:{NS}:viewer"
@@ -362,6 +362,46 @@ kubectl create clusterrolebinding k8slearn-viewer-nodes --clusterrole=k8slearn-n
               `impersonate`, which let a holder grant itself more.
             - Being allowed to create Pods in a namespace effectively grants every
               Secret and ServiceAccount in it, because the Pod can mount them.
+            """,
+        ),
+        Page(
+            title="How this connects",
+            text="""
+            RBAC is all **refers to** links, checked by the API server on every
+            request:
+
+            ```diagram
+             Pod ──refers to──▶ ServiceAccount viewer ◀──subject── RoleBinding ──roleRef──▶ Role
+                                                                                   (verbs on resources)
+             every request ──▶ API server: who is it? may they do this? ──▶ allow or 403
+            ```
+
+            A Role on its own grants nothing, and a ServiceAccount on its own can do
+            nothing: the RoleBinding is what joins them. Role and RoleBinding are
+            namespaced; ClusterRole and ClusterRoleBinding cover the whole cluster and
+            cluster-scoped objects like Nodes.
+            """,
+        ),
+        Quiz(
+            title="Recall: the join",
+            text="""
+            A Role lists permissions. Which kind of object gives them to a
+            ServiceAccount?
+            """,
+            answers=["rolebinding", "role binding", "a rolebinding", "rolebindings"],
+            explain="""
+            A RoleBinding (or ClusterRoleBinding for cluster-wide access).
+            """,
+        ),
+        Quiz(
+            title="Recall: who checks",
+            text="""
+            Which component decides whether a request is allowed?
+            """,
+            answers=["kube-apiserver", "apiserver", "api server", "the api server", "api-server"],
+            explain="""
+            The API server, on every request, before anything is stored. That is why it
+            is the only door to etcd (lesson 2).
             """,
         ),
     ],

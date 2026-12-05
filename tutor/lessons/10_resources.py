@@ -380,5 +380,46 @@ kubectl wait --for=condition=Ready pod/greedy --timeout=90s
             solution="kubectl create quota compute --hard=pods=10,requests.cpu=2,limits.memory=1Gi",
             hints=["`kubectl create quota compute --hard=pods=10,requests.cpu=2,limits.memory=1Gi`"],
         ),
+        Page(
+            title="How this connects",
+            text="""
+            Requests and limits are read by two different programs at two different
+            times:
+
+            ```diagram
+             Pod requests ──read by──▶ scheduler: does it fit on the Node?  (at placement)
+             Pod limits   ──read by──▶ kubelet + containerd ──▶ cgroup on the node
+                                                              ──▶ kernel OOM-kills on overrun
+             ResourceQuota ──checked by──▶ API server when a Pod is created in the namespace
+            ```
+
+            So a Pod can be `Pending` because of its **requests** (the scheduler finds
+            no room), and `OOMKilled` because of its **limits** (the kernel enforces
+            the cgroup). Different symptoms, different fixes.
+            """,
+        ),
+        Quiz(
+            title="Recall: placement",
+            text="""
+            Which value does the scheduler use to decide whether a Pod fits on a node:
+            the request or the limit?
+            """,
+            answers=["request", "requests", "the request", "the requests"],
+            explain="""
+            Requests. Limits are never used for placement, which is why a node can be
+            overcommitted on limits.
+            """,
+        ),
+        Quiz(
+            title="Recall: OOMKilled",
+            text="""
+            Who actually kills a container that goes over its memory limit?
+            """,
+            answers=["kernel", "the kernel", "linux", "the linux kernel", "oom killer", "the oom killer", "oom-killer"],
+            explain="""
+            The Linux kernel's OOM killer, enforcing the cgroup's memory limit. The
+            kubelet only reports it.
+            """,
+        ),
     ],
 )

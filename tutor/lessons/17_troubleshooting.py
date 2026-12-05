@@ -1,5 +1,5 @@
 from tutor.kube import dig
-from tutor.lesson import Lesson, Page, Task, fail, require, require_deployment_ready
+from tutor.lesson import Lesson, Page, Quiz, Task, fail, require, require_deployment_ready
 
 NS = "troubleshoot"
 
@@ -282,6 +282,46 @@ kubectl rollout status deployment/web --timeout=120s""",
 
             Fix the source (the manifest in git), not only the live object. Otherwise
             the next deploy, or a GitOps sync, brings the bug back.
+            """,
+        ),
+        Page(
+            title="How this connects",
+            text="""
+            Each fault you fixed was one broken link on the concept map:
+
+            | Fault | Link | Where it showed |
+            |---|---|---|
+            | api Pods never start | Pod **refers to** an image by name | `ImagePullBackOff`, events |
+            | web Pods in ContainerCreating | Pod **refers to** a ConfigMap key | events on the Pod |
+            | web Service goes nowhere | Service **selects** Pods | empty EndpointSlice |
+            | api Service refuses | Service **refers to** a port | `targetPort` vs `containerPort` |
+
+            The method is always the same: start from the symptom, follow the links
+            backwards, and at each object compare what the record wants with what its
+            `status` and events say.
+            """,
+        ),
+        Quiz(
+            title="Recall: an empty Service",
+            text="""
+            The web Service had no endpoints. Which kind of link was broken: owns,
+            selects or refers to?
+            """,
+            answers=["selects", "select", "selector", "selection", "labels", "label selector"],
+            explain="""
+            Selects: the selector matched no Pods.
+            """,
+        ),
+        Quiz(
+            title="Recall: stuck creating",
+            text="""
+            The web Pods hung in `ContainerCreating` because their volume named a
+            ConfigMap key that does not exist. Which kind of link was broken?
+            """,
+            answers=["refers to", "refers", "refer", "refers to (name)", "reference", "by name"],
+            explain="""
+            Refers to: the Pod names something that does not exist, and the kubelet
+            waits for it.
             """,
         ),
     ],

@@ -242,5 +242,46 @@ kubectl wait -n {EXTRA_NS} --for=condition=Ready pod/web --timeout=90s
             ```
             """,
         ),
+        Page(
+            title="How this connects",
+            text="""
+            Labels are the material of the **selects** link. Every arrow drawn `┄┄▶`
+            on the concept map is a label query:
+
+            ```diagram
+             ReplicaSet ┄┄ app=web ┄┄▶ Pods      which Pods to count
+             Service    ┄┄ app=web ┄┄▶ Pods      where to send traffic
+             NetworkPolicy ┄ app=db ┄▶ Pods      whom a rule protects  (lesson 15)
+            ```
+
+            A query is evaluated again and again, so membership changes the moment a
+            label changes, as you saw in lesson 1. Annotations look similar but are
+            never queried: they are notes for people and tools.
+
+            Namespaces are a different thing: a scope for names (and for permissions
+            and quotas), not a link between objects.
+            """,
+        ),
+        Quiz(
+            title="Recall: which link",
+            text="""
+            Which kind of link is built from labels: owns, selects or refers to?
+            """,
+            answers=["selects", "select", "selector", "selection", "labels", "label selector"],
+            explain="""
+            Selection: a saved search on labels, evaluated continuously.
+            """,
+        ),
+        Quiz(
+            title="Recall: annotations",
+            text="""
+            Can a selector match on an annotation? (yes or no)
+            """,
+            answers=["no", "n", "nope"],
+            explain="""
+            No. Only labels are indexed for selection. Put things you want to filter on
+            in labels, and everything else (build info, tool settings) in annotations.
+            """,
+        ),
     ],
 )

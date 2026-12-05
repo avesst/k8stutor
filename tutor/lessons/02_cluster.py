@@ -198,5 +198,52 @@ LESSON = Lesson(
             set with `kubectl config get-contexts`.
             """,
         ),
+        Page(
+            title="How this connects",
+            text="""
+            The programs in this lesson are the top half of the concept map (press `m`):
+
+            ```diagram
+             kubectl ──▶ kube-apiserver ◀──▶ etcd       only the API server touches etcd
+                              ▲
+               ┌──────────────┼──────────────┬─────────────────┐
+             controller-   scheduler      kubelet (per node) kube-proxy (per node)
+             manager       writes         starts what is     writes Service rules
+             fixes counts  spec.nodeName  bound to its node
+            ```
+
+            Every arrow points at the API server. The components never talk to each
+            other directly: the scheduler does not tell a kubelet to start a Pod; it
+            writes the node name into the Pod's record, and the kubelet on that node
+            notices. That is why you can learn the whole system by reading records
+            with `kubectl get -o yaml`.
+            """,
+        ),
+        Quiz(
+            title="Recall: the only door",
+            text="""
+            Which component is the only one that reads and writes `etcd`?
+            """,
+            answers=["kube-apiserver", "apiserver", "api server", "the api server", "api-server", "kube apiserver"],
+            explain="""
+            Everything else, kubectl included, goes through the API server. That single
+            door is where authentication, authorization and validation happen (lesson
+            14).
+            """,
+            hints=["Look at the diagram on the previous page."],
+        ),
+        Quiz(
+            title="Recall: spec and status",
+            text="""
+            Every record has a `spec` and a `status`. Which of the two do controllers
+            write?
+            """,
+            answers=["status", "the status", ".status"],
+            explain="""
+            You write `spec`, controllers report what they see in `status`. When they
+            match, nothing happens.
+            """,
+            hints=["Lesson 1, step 2."],
+        ),
     ],
 )

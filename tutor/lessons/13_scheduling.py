@@ -513,5 +513,46 @@ kubectl rollout status daemonset/node-agent --timeout=90s
                 "Keep the indentation: `tolerations:` at the same level as `containers:`, with `- operator: Exists` indented below it.",
             ],
         ),
+        Page(
+            title="How this connects",
+            text="""
+            Everything in this lesson is input to one decision, made by the scheduler,
+            written as one field:
+
+            ```diagram
+             Pod: nodeSelector, tolerations, requests ─┐
+             Node: labels, taints, free capacity ──────┼──▶ scheduler ──▶ Pod.spec.nodeName
+                                                       │
+             cordon/drain: Node unschedulable ─────────┘
+            ```
+
+            Drain evicts Pods; it does not move them. The **owners** (ReplicaSets)
+            notice that Pods are missing and create new ones, which the scheduler
+            places on the remaining nodes. A DaemonSet is an owner that wants exactly
+            one Pod per eligible node.
+            """,
+        ),
+        Quiz(
+            title="Recall: taints",
+            text="""
+            Where is a taint set: on the Node or on the Pod?
+            """,
+            answers=["node", "the node", "on the node", "nodes"],
+            explain="""
+            On the Node. Pods carry tolerations that allow them past it.
+            """,
+        ),
+        Quiz(
+            title="Recall: after a drain",
+            text="""
+            You drained a node. Which kind of object created the replacement Pods on
+            other nodes?
+            """,
+            answers=["replicaset", "replicasets", "rs", "the replicaset", "replica set"],
+            explain="""
+            The ReplicaSets that owned the evicted Pods. Drain only evicts; the owners
+            do the rest.
+            """,
+        ),
     ],
 )

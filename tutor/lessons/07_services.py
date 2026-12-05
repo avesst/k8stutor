@@ -350,5 +350,63 @@ sleep 3
             (If kube-proxy runs in nftables mode, try `nft list ruleset | grep 30080`.)
             """,
         ),
+        Page(
+            title="How this connects",
+            text="""
+            A Service is a chain of records, each written or read by a different
+            program:
+
+            ```diagram
+             Service web ┄┄selects app=web┄┄▶ Pods (only the Ready ones)
+                  │                              │
+                  │ EndpointSlice controller writes their IPs into
+                  │                              ▼
+                  │                       EndpointSlice web-xxxxx ── read by kube-proxy,
+                  │                                                  which writes iptables
+                  └── CoreDNS answers "web" with the Service's ClusterIP
+            ```
+
+            When a Service "does not work", walk the chain: does the selector match
+            any Pods (`kubectl get pods -l ...`)? Does the EndpointSlice list
+            addresses? Does the `targetPort` match the port the container listens on?
+            The broken Service in this lesson failed at the first check and then at
+            the last one.
+            """,
+        ),
+        Quiz(
+            title="Recall: where the IPs live",
+            text="""
+            Which kind of object holds the actual Pod IPs a Service sends traffic to?
+            """,
+            answers=["endpointslice", "endpointslices", "endpoint slice", "endpoints", "endpoint"],
+            explain="""
+            The EndpointSlice. `kubectl get endpointslices` is the quickest check of a
+            Service.
+            """,
+        ),
+        Quiz(
+            title="Recall: who programs the node",
+            text="""
+            Which component turns Service IPs into iptables or nftables rules on every
+            node?
+            """,
+            answers=["kube-proxy", "kubeproxy", "kube proxy"],
+            explain="""
+            kube-proxy watches Services and EndpointSlices; it does not proxy traffic
+            itself.
+            """,
+        ),
+        Quiz(
+            title="Recall: a case of capitals",
+            text="""
+            A Service selects `app=web`, but the Pods are labelled `app=Web`. How many
+            endpoints does it have?
+            """,
+            answers=["0", "zero", "none"],
+            explain="""
+            Zero. Label values are case sensitive, and a selector that matches nothing
+            is not an error, just an empty list.
+            """,
+        ),
     ],
 )

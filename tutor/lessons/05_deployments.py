@@ -236,5 +236,49 @@ kubectl rollout status deployment/web --timeout=120s
             `kubectl scale` gets reverted to what is in git.
             """,
         ),
+        Page(
+            title="How this connects",
+            text="""
+            This lesson added the first real **owns** chain, and showed that owning
+            and selecting work together:
+
+            ```diagram
+             Deployment web ━━owns━━▶ ReplicaSet web-6d4f9c ━━owns━━▶ Pod × 3
+                                              ┊ selects app=web,pod-template-hash=6d4f9c
+                                              └┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄▶ (counts them)
+            ```
+
+            **Owns** decides what is deleted together. **Selects** decides what the
+            ReplicaSet counts. That is why the unlabelled Pod in lesson 1 was no longer
+            counted, and a replacement appeared.
+
+            The ReplicaSet controller is the loop from lesson 1 in its plainest form:
+            desired 3, observed 2, create 1.
+            """,
+        ),
+        Quiz(
+            title="Recall: cascading delete",
+            text="""
+            Deleting the Deployment also deletes its ReplicaSet and Pods. Which kind of
+            link makes that happen: owns, selects or refers to?
+            """,
+            answers=["owns", "own", "owner", "ownership"],
+            explain="""
+            Owns. The garbage collector deletes objects whose owner is gone.
+            """,
+        ),
+        Quiz(
+            title="Recall: lesson 1 revisited",
+            text="""
+            In lesson 1 you removed the `app` label from a Pod and a new Pod appeared.
+            Which object created it: the Deployment, the ReplicaSet or the Service?
+            """,
+            answers=["replicaset", "the replicaset", "rs", "replica set"],
+            explain="""
+            The ReplicaSet. It counts Pods by selector, saw 2 instead of 3, and created
+            one. The Deployment only manages ReplicaSets.
+            """,
+            hints=["Which object directly owns Pods?"],
+        ),
     ],
 )

@@ -387,5 +387,46 @@ kubectl apply -f allow-monitoring.yaml
               standard `NetworkPolicy` works across all CNIs that enforce policies.
             """,
         ),
+        Page(
+            title="How this connects",
+            text="""
+            A NetworkPolicy combines two **selects** links: one for the Pods it
+            protects and one for the peers it lets in:
+
+            ```diagram
+             NetworkPolicy ┄┄podSelector: app=api┄┄▶ Pods it protects
+                           ┄┄from: app=web, namespaceSelector┄┄▶ Pods allowed in
+            ```
+
+            Like a Service, it works on labels, not IPs, so it follows Pods as they
+            come and go. Unlike a Service, nothing in the control plane enforces it:
+            the network plugin (CNI) on each node watches policies and programs the
+            filtering. A Pod becomes "isolated" as soon as any policy selects it, and
+            policies only ever add allowed traffic.
+            """,
+        ),
+        Quiz(
+            title="Recall: which link",
+            text="""
+            Which kind of link does a NetworkPolicy use to pick the Pods it protects:
+            owns, selects or refers to?
+            """,
+            answers=["selects", "select", "selector", "selection", "labels", "label selector"],
+            explain="""
+            Selects, with an ordinary label selector.
+            """,
+        ),
+        Quiz(
+            title="Recall: who enforces",
+            text="""
+            Which component enforces NetworkPolicies on the nodes: kube-proxy, the CNI
+            plugin or the API server?
+            """,
+            answers=["cni", "cni plugin", "the cni plugin", "the cni", "network plugin", "the network plugin", "kindnet", "kindnetd"],
+            explain="""
+            The CNI plugin. If a cluster's plugin does not support policies, they are
+            stored but do nothing.
+            """,
+        ),
     ],
 )

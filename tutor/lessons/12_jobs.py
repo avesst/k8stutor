@@ -298,5 +298,43 @@ kubectl wait --for=condition=Complete job/heartbeat-test --timeout=90s
 """,
             hints=["`kubectl create job heartbeat-test --from=cronjob/heartbeat`"],
         ),
+        Page(
+            title="How this connects",
+            text="""
+            Jobs use the same **owns** pattern as Deployments, but for work that
+            finishes:
+
+            ```diagram
+             Deployment ━━owns━━▶ ReplicaSet ━━owns━━▶ Pods   keep N running forever
+             CronJob    ━━owns━━▶ Job        ━━owns━━▶ Pods   run until N succeed
+            ```
+
+            The Job controller counts **completions** instead of running Pods, and
+            retries failed Pods up to `backoffLimit`. The CronJob controller is just
+            another loop: on schedule, create a Job, and clean up old ones per the
+            history limits.
+            """,
+        ),
+        Quiz(
+            title="Recall: the middle layer",
+            text="""
+            A CronJob creates Pods through a middle layer. Which kind of object?
+            """,
+            answers=["job", "jobs", "a job"],
+            explain="""
+            A Job, which owns the Pods.
+            """,
+        ),
+        Quiz(
+            title="Recall: the other middle layer",
+            text="""
+            And a Deployment creates its Pods through which middle layer?
+            """,
+            answers=["replicaset", "replicasets", "rs", "replica set", "a replicaset"],
+            explain="""
+            A ReplicaSet. Same shape, different goal: keep running versus run to
+            completion.
+            """,
+        ),
     ],
 )

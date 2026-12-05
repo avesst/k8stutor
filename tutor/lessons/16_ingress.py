@@ -439,5 +439,48 @@ kubectl apply -f route.yaml
             `{EG_NS}` namespace) when you leave or reset this lesson.
             """,
         ),
+        Page(
+            title="How this connects",
+            text="""
+            The Gateway API adds a few **refers to** links in front of the Service
+            chain from lesson 7, and one more controller:
+
+            ```diagram
+             HTTPRoute ──parentRefs──▶ Gateway ──gatewayClassName──▶ GatewayClass eg
+                 │                        ▲
+                 └──backendRefs──▶ Service ┄┄selects┄┄▶ Pods
+                                          │
+             Envoy Gateway controller watches them all ──▶ creates an Envoy Deployment
+                                                            + Service, and configures it
+            ```
+
+            Traffic then flows: client → NodePort → Envoy Pods → Service → Pod. The
+            controller is the same idea as in lesson 1, installed by you instead of
+            built in.
+            """,
+        ),
+        Quiz(
+            title="Recall: the backend",
+            text="""
+            An HTTPRoute sends traffic to which kind of object?
+            """,
+            answers=["service", "services", "a service"],
+            explain="""
+            A Service, through `backendRefs`. The Service then selects the Pods as
+            usual.
+            """,
+        ),
+        Quiz(
+            title="Recall: the controller",
+            text="""
+            What reads Gateways and HTTPRoutes and configures the proxy? (the kind of
+            program)
+            """,
+            answers=["controller", "a controller", "the controller", "gateway controller", "envoy gateway", "the gateway controller", "envoy gateway controller"],
+            explain="""
+            A controller: Envoy Gateway in this cluster. Without one installed, Gateway
+            objects are just records.
+            """,
+        ),
     ],
 )

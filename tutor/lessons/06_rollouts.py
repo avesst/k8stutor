@@ -276,5 +276,47 @@ kubectl rollout status deployment/web --timeout=120s
             re-applies the broken version.
             """,
         ),
+        Page(
+            title="How this connects",
+            text="""
+            A rollout is the Deployment owning **two** ReplicaSets at once and moving
+            replicas from one to the other:
+
+            ```diagram
+                                ┏━━owns━━▶ ReplicaSet web-old  3 → 2 → 1 → 0  (kept for rollback)
+             Deployment web ━━━━┫
+                                ┗━━owns━━▶ ReplicaSet web-new  0 → 1 → 2 → 3
+            ```
+
+            Each ReplicaSet selects only its own Pods, because the selector includes
+            the `pod-template-hash` label. A rollback scales an old ReplicaSet up
+            again. The Deployment waits for new Pods to be **Ready** before
+            continuing, which is why a bad release stalled instead of taking everything
+            down; lesson 9 shows where "Ready" comes from.
+            """,
+        ),
+        Quiz(
+            title="Recall: two at once",
+            text="""
+            In the middle of a rollout, how many ReplicaSets does the Deployment have
+            with Pods running?
+            """,
+            answers=["2", "two"],
+            explain="""
+            Two: the old one shrinking, the new one growing.
+            """,
+        ),
+        Quiz(
+            title="Recall: rollback",
+            text="""
+            Which kind of object does Kubernetes keep (scaled to 0) so that `kubectl
+            rollout undo` is possible?
+            """,
+            answers=["replicaset", "replicasets", "rs", "old replicaset", "the old replicaset", "replica set"],
+            explain="""
+            Old ReplicaSets stay with 0 replicas, up to `revisionHistoryLimit`. Undo
+            scales one of them up.
+            """,
+        ),
     ],
 )

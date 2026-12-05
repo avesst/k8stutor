@@ -252,5 +252,48 @@ kubectl wait --for=condition=Ready pod/hello --timeout=90s
             solution="kubectl delete pod web --wait=true",
             hints=["`kubectl delete pod web`"],
         ),
+        Page(
+            title="How this connects",
+            text="""
+            A Pod is the unit every other object eventually creates. On the map it is
+            where most links end. A bare Pod has only these:
+
+            ```diagram
+             (nothing) ━━owns━━▶ Pod web ──refers to──▶ Node k8slearn-worker2
+                                 ▲                           ▲ written by the scheduler
+                      kubelet on that node starts it via containerd
+            ```
+
+            The Pod you created by hand had **no owner**. That is why it stayed dead
+            when you deleted it: no controller was comparing a record against reality
+            for it. From the next lessons on, you will almost never create Pods
+            yourself; you will create objects that own them.
+            """,
+        ),
+        Quiz(
+            title="Recall: why it stayed dead",
+            text="""
+            You deleted the Pod you had created yourself and nothing replaced it. Which
+            `metadata` field was empty on it, the one that would have tied it to a
+            controller?
+            """,
+            answers=["ownerReferences", "metadata.ownerReferences", "ownerreference", "owner references", "ownerref"],
+            explain="""
+            Pods created by a ReplicaSet, Job or DaemonSet carry `ownerReferences`. A
+            bare Pod has none, so no controller cares whether it exists.
+            """,
+            hints=["It starts with `owner`."],
+        ),
+        Quiz(
+            title="Recall: who picked the node",
+            text="""
+            Which component chose the node your Pod runs on?
+            """,
+            answers=["scheduler", "kube-scheduler", "the scheduler", "kube scheduler"],
+            explain="""
+            The scheduler wrote `spec.nodeName`; the kubelet on that node saw it and
+            started the containers.
+            """,
+        ),
     ],
 )

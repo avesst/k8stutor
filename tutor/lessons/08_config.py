@@ -271,5 +271,49 @@ kubectl wait --for=condition=Ready pod/app --timeout=90s
             never updates.
             """,
         ),
+        Page(
+            title="How this connects",
+            text="""
+            ConfigMaps and Secrets are the plainest **refers to** link:
+
+            ```diagram
+             Pod app ──refers to──▶ ConfigMap app-config   (env or volume)
+                     ──refers to──▶ Secret    app-secret
+            ```
+
+            The API server does not check that the target exists when the Pod is
+            created; the kubelet resolves the name when it starts the container. That
+            is the `CreateContainerConfigError` from lesson 1. Environment variables
+            are read once, at container start. Files from a volume are refreshed by
+            the kubelet while the Pod runs.
+
+            A Secret is a ConfigMap with a separate permission (lesson 14), not with
+            encryption: base64 is an encoding.
+            """,
+        ),
+        Quiz(
+            title="Recall: which link",
+            text="""
+            Which kind of link connects a Pod to a ConfigMap: owns, selects or refers
+            to?
+            """,
+            answers=["refers to", "refers", "refer", "refers to (name)", "reference", "by name"],
+            explain="""
+            Refers to: the Pod names the ConfigMap. Nothing is selected and nothing is
+            owned.
+            """,
+        ),
+        Quiz(
+            title="Recall: live updates",
+            text="""
+            You edit a ConfigMap. Which one shows the new value without a restart: the
+            environment variable or the mounted file?
+            """,
+            answers=["file", "the file", "mounted file", "the mounted file", "volume", "the volume"],
+            explain="""
+            The file. The kubelet updates projected files after a short delay;
+            environment variables are fixed when the process starts.
+            """,
+        ),
     ],
 )
