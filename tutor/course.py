@@ -7,6 +7,7 @@ in worker threads. Output goes through a `log` callback instead of print().
 from __future__ import annotations
 
 import json
+import re
 import shutil
 import threading
 from dataclasses import dataclass
@@ -19,17 +20,37 @@ from .lessons import load
 
 Log = Callable[[str], None]
 
-# Course outline for the dashboard: (section title, lesson numbers).
+# Course outline for the dashboard: (section title, lesson ids).
 SECTIONS = [
-    ("Foundations", [1, 2, 3]),
-    ("Running applications", [4, 5]),
-    ("Networking and configuration", [6, 7]),
-    ("Health and resources", [8, 9]),
-    ("Storage and batch work", [10, 11]),
-    ("Operating the cluster", [12, 13]),
-    ("Network security and ingress", [14, 15]),
-    ("Final challenge", [16]),
+    ("Foundations", ["cluster", "pods", "labels"]),
+    ("Running applications", ["deployments", "rollouts"]),
+    ("Networking and configuration", ["services", "config"]),
+    ("Health and resources", ["probes", "resources"]),
+    ("Storage and batch work", ["storage", "jobs"]),
+    ("Operating the cluster", ["scheduling", "rbac"]),
+    ("Network security and ingress", ["netpol", "ingress"]),
+    ("Final challenge", ["troubleshooting"]),
 ]
+
+_OLD_ID = re.compile(r"^\d+_(.+)$")
+
+
+def _migrate_id(key: str) -> str:
+    """Progress written before lesson ids became slugs used the module name ("06_services")."""
+    m = _OLD_ID.match(key)
+    return m.group(1) if m else key
+
+
+def migrate_progress(p: dict) -> dict:
+    p["lesson"] = _migrate_id(p.get("lesson", ""))
+    for field in ("step", "done"):
+        p[field] = {_migrate_id(k): v for k, v in p.get(field, {}).items()}
+    p["hints"] = {_migrate_id(k.split(":")[0]) + ":" + k.split(":", 1)[1]: v
+                  for k, v in p.get("hints", {}).items() if ":" in k}
+    p["started"] = [_migrate_id(k) for k in p.get("started", [])]
+    p["setup_done"] = [_migrate_id(k.split(":")[0]) + ":" + k.split(":", 1)[1]
+                       for k in p.get("setup_done", []) if ":" in k]
+    return p
 
 
 def _quiet(_msg: str):
@@ -51,6 +72,8 @@ class Course:
         self.progress_file = STATE_DIR / "progress.json"
         self._lock = threading.Lock()
         self.p = self._load_progress()
+        if persist:
+            self._migrate_workspace()
 
     # ------------------------------------------------------------ progress
 
@@ -61,7 +84,19 @@ class Course:
                 p.update(json.loads(self.progress_file.read_text()))
             except json.JSONDecodeError:
                 pass
+        p = migrate_progress(p)
+        if not self.lesson_by_id(p["lesson"]):
+            p["lesson"] = self.lessons[0].id
         return p
+
+    def _migrate_workspace(self):
+        """Rename workspace/NN_slug directories (old layout) to workspace/slug."""
+        if not self.workspace.is_dir():
+            return
+        for d in self.workspace.iterdir():
+            m = _OLD_ID.match(d.name)
+            if d.is_dir() and m and not (self.workspace / m.group(1)).exists():
+                d.rename(self.workspace / m.group(1))
 
     def save(self):
         if not self.persist:
@@ -100,7 +135,7 @@ class Course:
 
     def find_lesson(self, key: str) -> Lesson | None:
         for l in self.lessons:
-            if key.isdigit() and l.number == int(key) or key in (l.id, l.id.split("_", 1)[1]):
+            if key.isdigit() and l.number == int(key) or key == l.id:
                 return l
         return None
 

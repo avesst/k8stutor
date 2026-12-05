@@ -117,11 +117,11 @@ class Dashboard(Screen):
         ol.clear_options()
         current = None
         index: dict[str, int] = {}
-        by_number = {l.number: l for l in c.lessons}
-        for title, numbers in SECTIONS:
+        by_id = {l.id: l for l in c.lessons}
+        for title, ids in SECTIONS:
             ol.add_option(Option(Text(f"\n{title.upper()}", style="bold cyan"), disabled=True))
-            for n in numbers:
-                l = by_number.get(n)
+            for lid in ids:
+                l = by_id.get(lid)
                 if not l:
                     continue
                 d, t = c.lesson_progress(l)
