@@ -19,7 +19,7 @@ from textual.screen import ModalScreen, Screen
 from textual.widgets import Footer, Input, Label, Markdown, OptionList, RichLog, Static
 from textual.widgets.option_list import Option
 
-from . import live
+from . import complete, live
 from .course import SECTIONS, Course, Outcome
 from .kube import CLUSTER, KUBECONFIG, Kube, KubeError, cluster_exists, env
 from .lesson import Lesson, Page, Quiz, Task
@@ -240,6 +240,7 @@ class LessonScreen(Screen):
         Binding("r", "reset", "Reset"),
         Binding("q", "quit", "Quit"),
         Binding("escape", "escape", "Stop", priority=True),
+        Binding("tab", "complete", show=False, priority=True),
         Binding("up", "history(-1)", show=False, priority=True),
         Binding("down", "history(1)", show=False, priority=True),
     ]
@@ -273,6 +274,7 @@ class LessonScreen(Screen):
             with VerticalScroll(id="livebox"):
                 yield Static(id="live")
         yield RichLog(id="output", wrap=False, markup=False, highlight=False, max_lines=2000)
+        yield Static(id="completions")
         yield Input(id="cmd", select_on_focus=False)
         yield Footer()
 
@@ -316,7 +318,7 @@ class LessonScreen(Screen):
             cmd.placeholder = "Type your answer here (commands work too: kubectl …  k …  !shell)"
             self.set_focus(cmd)
         else:
-            cmd.placeholder = "Start typing kubectl …, k … or !shell to run a command"
+            cmd.placeholder = "Start typing kubectl …, k … or !shell to run a command (Tab completes)"
             self.focus_text()
         self.render_feedback()
         self.query_one("#livebox").border_title = f"LIVE · namespace {l.namespace or 'kube-system'}"
@@ -469,7 +471,7 @@ class LessonScreen(Screen):
         typing = self.focused is cmd
         if action in ("prev", "next"):
             return not typing or cmd.value == ""
-        if action == "history":
+        if action in ("history", "complete"):
             return typing
         if action in ("command", "start_command"):
             return not typing
@@ -592,6 +594,10 @@ class LessonScreen(Screen):
         out.display = not out.display
 
     def action_escape(self):
+        box = self.query_one("#completions", Static)
+        if box.display:
+            box.display = False
+            return
         if self.proc is not None:
             try:
                 os.killpg(self.proc.pid, signal.SIGTERM)
@@ -608,10 +614,80 @@ class LessonScreen(Screen):
         cmd.value = self.history[self.hist_pos] if self.hist_pos < len(self.history) else ""
         cmd.cursor_position = len(cmd.value)
 
+    # ------------------------------------------------------------ tab completion
+
+    def action_complete(self):
+        cmd = self.query_one("#cmd", Input)
+        line = cmd.value[: cmd.cursor_position]
+        self.run_completion(line, cmd.value)
+
+    @work(exclusive=True, group="complete")
+    async def run_completion(self, line: str, value: str):
+        result = await complete.complete(line, self.course.lesson_dir())
+        cmd = self.query_one("#cmd", Input)
+        if cmd.value != value or result is None:
+            return  # the learner kept typing, or this is not a command
+        values = [v for v, _ in result.items if v.startswith(result.word)]
+        if not values:
+            self.show_completions(Text("no completions", style="dim"))
+            return
+        if len(values) == 1:
+            new = values[0]
+            if not (result.nospace or new.endswith("/")):
+                new += " "
+        else:
+            new = complete.common_prefix(values)
+        rest = value[len(line):]
+        head = line[: result.start] + new
+        if head + rest != value:
+            self._completing = True  # keep the list visible through this Changed event
+            cmd.value = head + rest
+        cmd.cursor_position = len(head)
+        if len(values) > 1:
+            self.show_completions(self._format_completions(result.items, result.word))
+        else:
+            self.query_one("#completions", Static).display = False
+
+    def _format_completions(self, items: list[tuple[str, str]], word: str) -> Text:
+        items = [(v, d) for v, d in items if v.startswith(word)]
+        width = max(20, self.size.width - 4)
+        t = Text()
+        if any(d for _, d in items):
+            # Subcommands come with descriptions: one per line, like kubectl's own help.
+            col = min(24, max(len(v) for v, _ in items) + 2)
+            for v, d in items[:8]:
+                t.append(v.ljust(col), style="bold cyan")
+                t.append((d or "")[: width - col] + "\n", style="dim")
+            more = len(items) - 8
+        else:
+            col = min(40, max(len(v) for v, _ in items) + 2)
+            per_row = max(1, width // col)
+            shown = items[: per_row * 4]
+            for i, (v, _) in enumerate(shown):
+                t.append(v.ljust(col) if (i + 1) % per_row else v + "\n", style="cyan")
+            more = len(items) - len(shown)
+        if more > 0:
+            t.append(f"\n… {more} more, type more letters to narrow down", style="dim")
+        t.rstrip()
+        return t
+
+    def show_completions(self, content):
+        box = self.query_one("#completions", Static)
+        box.update(content)
+        box.display = True
+
+    @on(Input.Changed, "#cmd")
+    def input_changed(self, event: Input.Changed):
+        if getattr(self, "_completing", False):
+            self._completing = False
+            return
+        self.query_one("#completions", Static).display = False
+
     @on(Input.Submitted, "#cmd")
     def submitted(self, event: Input.Submitted):
         line = event.value.strip()
         event.input.value = ""
+        self.query_one("#completions", Static).display = False
         if not line:
             return
         if not self.history or self.history[-1] != line:
@@ -720,6 +796,7 @@ Screen { background: $background; }
 #livebox { width: 2fr; max-width: 60; border: round $primary-darken-1; border-title-color: $text-muted; padding: 0 1; }
 #output { height: 12; border-top: solid $panel-lighten-1; display: none; padding: 0 1; }
 #cmd { margin: 0 0; }
+#completions { display: none; height: auto; max-height: 10; padding: 0 2; background: $boost; }
 Confirm { align: center middle; }
 #dialog { width: 70; height: auto; padding: 1 2; border: thick $warning; background: $surface; }
 """
