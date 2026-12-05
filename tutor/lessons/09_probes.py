@@ -222,6 +222,18 @@ kubectl rollout status deployment/web --timeout=90s
                 "`kubectl describe pod <name>` shows probe failures under Events.",
             ],
         ),
+        Quiz(
+            title="Predict: a failing readiness probe",
+            text="""
+            Before the next step: you will break one Pod so its readiness probe fails.
+            Will the kubelet restart that container? (yes or no)
+            """,
+            answers=["no", "n"],
+            explain="""
+            No. Readiness only decides whether the Pod gets traffic. Restarting is the
+            liveness probe's job, later in this lesson.
+            """,
+        ),
         Task(
             title="Make one Pod unready",
             text="""
@@ -396,17 +408,6 @@ kubectl rollout status deployment/api --timeout=90s
             answers=["kubelet", "the kubelet"],
             explain="""
             The kubelet on the Pod's node. The API server only stores the result.
-            """,
-        ),
-        Quiz(
-            title="Recall: readiness",
-            text="""
-            A readiness probe starts failing. Does the container get restarted? (yes or
-            no)
-            """,
-            answers=["no", "n"],
-            explain="""
-            No. The Pod just stops receiving traffic until the probe passes again.
             """,
         ),
         Quiz(

@@ -315,6 +315,19 @@ kubectl wait --for=condition=Ready pod/db --timeout=90s
 """,
             hints=["`claimName: data`"],
         ),
+        Quiz(
+            title="Predict: delete the Pod",
+            text="""
+            Before the next step: you will write a file to the claimed volume, delete
+            the Pod and create it again with the same claim. Will the file still be
+            there? (yes or no)
+            """,
+            answers=["yes", "y"],
+            explain="""
+            Yes. The Pod only refers to the claim; it does not own it. Deleting the Pod
+            leaves the claim and its volume alone.
+            """,
+        ),
         Task(
             title="Data that survives the Pod",
             text="""

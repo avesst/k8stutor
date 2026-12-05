@@ -144,6 +144,19 @@ LESSON = Lesson(
             ```
             """,
         ),
+        Quiz(
+            title="Predict: a finished Pod",
+            text="""
+            Before the next step: a Job runs a Pod that counts down and exits with code
+            0. Will the Job controller start it again, like a ReplicaSet would? (yes or
+            no)
+            """,
+            answers=["no", "n"],
+            explain="""
+            No. A Job counts successful completions, not running Pods. One success is
+            all this Job asks for.
+            """,
+        ),
         Task(
             title="Run a Job",
             text="""

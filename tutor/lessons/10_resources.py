@@ -322,6 +322,18 @@ kubectl rollout status deployment/hungry --timeout=90s
 """,
             hints=["`kubectl set resources deployment hungry --limits=memory=256Mi`"],
         ),
+        Quiz(
+            title="Predict: an impossible request",
+            text="""
+            Before the next step: `greedy.yaml` asks for 64 CPUs, more than any node
+            has. What STATUS will `kubectl get pod greedy` show?
+            """,
+            answers=["pending", "Pending"],
+            explain="""
+            Pending. The scheduler finds no node with room for the request, so the Pod
+            never gets a node and nothing starts. It does not crash; it waits.
+            """,
+        ),
         Task(
             title="A request no node can satisfy",
             text="""

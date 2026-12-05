@@ -234,6 +234,18 @@ kubectl wait --for=condition=Ready pod/hello --timeout=90s
             not to files.
             """,
         ),
+        Quiz(
+            title="Predict: delete a bare Pod",
+            text="""
+            Before the next step: you are about to delete the Pod `web`, which you
+            created yourself with `kubectl run`. Will anything recreate it? (yes or no)
+            """,
+            answers=["no", "n"],
+            explain="""
+            No. Nothing owns it, so no controller compares it with a record that says it
+            should exist. Test it in the next step.
+            """,
+        ),
         Task(
             title="Pods are mortal",
             text="""
@@ -244,9 +256,9 @@ kubectl wait --for=condition=Ready pod/hello --timeout=90s
             kubectl get pods
             ```
 
-            It is gone for good. Nothing restarts it, because nothing was told to keep it
-            running. Compare it to a process started by hand versus one supervised by
-            systemd. The next lessons introduce the "systemd" of Kubernetes: controllers.
+            Nothing restarts it, because nothing was told to keep it running. Compare it
+            to a process started by hand versus one supervised by systemd. The next
+            lessons introduce the "systemd" of Kubernetes: controllers.
             """,
             check=check_web_gone,
             solution="kubectl delete pod web --wait=true",

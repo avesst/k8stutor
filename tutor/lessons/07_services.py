@@ -182,6 +182,19 @@ LESSON = Lesson(
             namespace `services`.
             """,
         ),
+        Quiz(
+            title="Predict: the endpoints",
+            text="""
+            Before the next step: the Deployment `web` runs 2 Pods labelled `app=web`.
+            You will create a Service that selects `app=web`. How many addresses will
+            its EndpointSlice list?
+            """,
+            answers=["2", "two"],
+            explain="""
+            Two: one per Ready Pod the selector matches. Scale the Deployment later and
+            the list follows by itself.
+            """,
+        ),
         Task(
             title="Expose the Deployment",
             text="""

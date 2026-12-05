@@ -191,6 +191,19 @@ kubectl rollout status deployment/web --timeout=120s
                 "Copy a Pod name from `kubectl get pods` and run `kubectl delete pod <name>`.",
             ],
         ),
+        Quiz(
+            title="Predict: scaling",
+            text="""
+            Before the next step: you will scale `web` from 3 to 5 replicas. How many
+            ReplicaSets will the Deployment have afterwards?
+            """,
+            answers=["1", "one"],
+            explain="""
+            One. Scaling only changes `spec.replicas`; the same ReplicaSet creates two
+            more Pods. A new ReplicaSet appears only when the Pod template changes,
+            which is the next lesson.
+            """,
+        ),
         Task(
             title="Scaling",
             text="""

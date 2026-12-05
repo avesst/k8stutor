@@ -404,6 +404,19 @@ kubectl rollout status deployment/cruncher --timeout=90s
                 "A toleration only **allows** a Pod onto a tainted node. The nodeSelector is what **sends** it there.",
             ],
         ),
+        Quiz(
+            title="Predict: draining a node",
+            text="""
+            Before the next step: you will drain the node that runs some of the
+            Deployment's Pods. Afterwards, will the Deployment have all its Pods running
+            again, on other nodes? (yes or no)
+            """,
+            answers=["yes", "y"],
+            explain="""
+            Yes. Drain evicts the Pods; their ReplicaSet sees too few and creates
+            replacements, which the scheduler places on the nodes that are left.
+            """,
+        ),
         Task(
             title="Drain a node for maintenance",
             text="""

@@ -139,6 +139,19 @@ LESSON = Lesson(
             never drop below full capacity, at the cost of one extra Pod's resources.
             """,
         ),
+        Quiz(
+            title="Predict: a new image",
+            text="""
+            Before the next step: you will change the image of `web`. Right now `kubectl
+            get rs` lists one ReplicaSet. How many will it list after the rollout?
+            """,
+            answers=["2", "two"],
+            explain="""
+            Two. A new image is a new Pod template, so a new ReplicaSet. The old one
+            stays, scaled to 0, so you can roll back. Compare with scaling in lesson 5,
+            which kept one.
+            """,
+        ),
         Task(
             title="Roll out a new version",
             text="""

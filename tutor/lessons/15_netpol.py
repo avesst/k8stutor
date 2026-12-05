@@ -235,6 +235,19 @@ LESSON = Lesson(
             allow what is needed", the same as a host firewall.
             """,
         ),
+        Quiz(
+            title="Predict: default deny",
+            text="""
+            Before the next step: you will apply a policy that selects every Pod in the
+            namespace and allows no incoming traffic. Will `frontend` still reach `web`?
+            (yes or no)
+            """,
+            answers=["no", "n"],
+            explain="""
+            No. Once a policy selects a Pod, only traffic some policy allows gets in,
+            and this one allows nothing. Allowing traffic back is the step after.
+            """,
+        ),
         Task(
             title="Default deny",
             text="""

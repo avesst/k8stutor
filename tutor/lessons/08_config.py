@@ -213,6 +213,21 @@ kubectl wait --for=condition=Ready pod/app --timeout=90s
                 "Pod specs are mostly immutable. After a mistake: `kubectl delete pod app`, fix the file, then apply again.",
             ],
         ),
+        Quiz(
+            title="Predict: a changed ConfigMap",
+            text="""
+            Before the next step: the Pod `app` reads `COLOR` both as an environment
+            variable and as a mounted file. You will change `COLOR` in the ConfigMap.
+            Which will show the new value without restarting the Pod: the variable, the
+            file, or both?
+            """,
+            answers=["file", "the file", "mounted file", "the mounted file", "volume", "the volume"],
+            explain="""
+            Only the file. A process's environment is fixed when it starts; the kubelet
+            refreshes mounted files. Check it in the next step; it can take up to a
+            minute.
+            """,
+        ),
         Task(
             title="Change the configuration",
             text="""
@@ -304,15 +319,15 @@ kubectl wait --for=condition=Ready pod/app --timeout=90s
             """,
         ),
         Quiz(
-            title="Recall: live updates",
+            title="Recall: who reads it",
             text="""
-            You edit a ConfigMap. Which one shows the new value without a restart: the
-            environment variable or the mounted file?
+            Which component reads the ConfigMap and puts its values into the
+            container, as variables at start and as files while it runs?
             """,
-            answers=["file", "the file", "mounted file", "the mounted file", "volume", "the volume"],
+            answers=["kubelet", "the kubelet"],
             explain="""
-            The file. The kubelet updates projected files after a short delay;
-            environment variables are fixed when the process starts.
+            The kubelet on the Pod's node. The API server only stores the ConfigMap;
+            if the kubelet cannot find it, the container does not start.
             """,
         ),
     ],

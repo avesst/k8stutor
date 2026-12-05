@@ -246,6 +246,18 @@ kubectl apply -f role.yaml
                 "`resources: [\"pods\"]` and `verbs: [\"get\", \"list\", \"watch\"]`",
             ],
         ),
+        Quiz(
+            title="Predict: a Role alone",
+            text="""
+            Before the next step: the Role `pod-reader` now exists, but nothing binds it
+            to anyone. Can the ServiceAccount `viewer` list Pods yet? (yes or no)
+            """,
+            answers=["no", "n"],
+            explain="""
+            No. A Role is only a list of permissions. A RoleBinding grants it to
+            someone, which you do next.
+            """,
+        ),
         Task(
             title="Bind it",
             text="""
