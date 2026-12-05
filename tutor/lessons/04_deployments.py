@@ -36,7 +36,7 @@ def check_selfheal(k):
     d = require(k, "deployment", "web")
     orig = dig(d, "metadata.annotations", {}).get(ORIG)
     if not orig:
-        fail("The tutor could not record the Pods at the start of this step. Type `reset` and redo the lesson.")
+        fail("The tutor could not record the Pods at the start of this step. Press r to reset the lesson and redo it.")
     orig = set(orig.split())
     current = {p["metadata"]["name"] for p in pods_for(k, "app=web")}
     if current <= orig:
@@ -65,21 +65,35 @@ LESSON = Lesson(
 
             Every controller runs the same loop, over and over:
 
-            ```
-            desired = what the object's spec asks for
-            actual  = what exists right now (found by label selector)
-            if actual != desired: create or delete things until they match
+            ```diagram
+                      ┌───────────────────────────────┐
+                      │ desired: spec.replicas = 3    │
+                      └───────────────┬───────────────┘
+                                      ▼
+               ┌──────▶  observe: count Pods matching the selector
+               │                      │
+               │                      ▼
+               │         differs? create or delete Pods
+               │                      │
+               └──────────────────────┘   repeat forever
             ```
 
             For stateless applications the controller is a **Deployment**. It works
             through a middle layer:
 
-            ```
-            Deployment  web          "3 replicas of nginx:1.27, and how to roll out updates"
-              └─ ReplicaSet web-6d4f9c   "exactly 3 Pods matching app=web,pod-template-hash=6d4f9c"
-                   ├─ Pod web-6d4f9c-abcde
-                   ├─ Pod web-6d4f9c-fghij
-                   └─ Pod web-6d4f9c-klmno
+            ```diagram
+             ┌ Deployment web ─────────────────────────────────┐
+             │ 3 replicas of nginx:1.27, rollout strategy      │
+             └───────────────────────┬─────────────────────────┘
+                                     │ owns
+             ┌ ReplicaSet web-6d4f9c ┴─────────────────────────┐
+             │ exactly 3 Pods with pod-template-hash=6d4f9c    │
+             └───────┬─────────────────┬─────────────────┬─────┘
+                     │ owns            │                 │
+             ┌───────┴───────┐ ┌───────┴───────┐ ┌───────┴───────┐
+             │ Pod           │ │ Pod           │ │ Pod           │
+             │ web-6d4f9c-.. │ │ web-6d4f9c-.. │ │ web-6d4f9c-.. │
+             └───────────────┘ └───────────────┘ └───────────────┘
             ```
 
             The ReplicaSet keeps the count right. The Deployment manages ReplicaSets, one

@@ -238,6 +238,25 @@ LESSON = Lesson(
             2. **Score**: rank the remaining nodes (spread replicas, balance usage) and
                pick the best one.
 
+            ```diagram
+            new Pod, spec.nodeName empty
+                    │
+                    ▼
+            ┌─ 1. filter ──────────────────────────────┐
+            │ control-plane  ✖ taint not tolerated     │
+            │ worker         ✔ fits                    │
+            │ worker2        ✔ fits                    │
+            └──────────────────────────────────────────┘
+                    │
+                    ▼
+            ┌─ 2. score ───────────────────────────────┐
+            │ worker 61      worker2 78  ◀ highest     │
+            └──────────────────────────────────────────┘
+                    │
+                    ▼
+            spec.nodeName = worker2 ─▶ its kubelet starts the Pod
+            ```
+
             Then it writes the node name into `spec.nodeName`. The kubelet on that node
             sees the Pod and starts it. If no node passes the filter, the Pod stays
             `Pending` with a `FailedScheduling` event that explains why.
@@ -335,6 +354,18 @@ kubectl rollout status deployment/fast --timeout=90s
             ```
             kubectl label node k8slearn-worker2 dedicated=batch
             kubectl taint node k8slearn-worker2 dedicated=batch:NoSchedule
+            ```
+
+            ```diagram
+                                   ┌─ node: the non-ssd worker ─┐
+                                   │ label dedicated=batch      │
+                                   │ taint dedicated=batch:     │
+                                   │       NoSchedule           │
+                                   └────────────────────────────┘
+             ordinary Pod ──────────▶ ✖ repelled by the taint
+             Pod with a toleration ─▶ ✔ allowed, not attracted
+             toleration + nodeSelector
+               dedicated=batch ─────▶ ✔ allowed and attracted
             ```
 
             (Use whichever worker is not `disk=ssd` in your cluster.

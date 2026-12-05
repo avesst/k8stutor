@@ -157,6 +157,22 @@ LESSON = Lesson(
             deleted when the Pod goes away. It survives container restarts, and all
             containers in the Pod can share it. Use it for scratch space and to pass
             files between containers.
+
+            ```diagram
+            ┌─ Pod shared ───────────────────────────────┐
+            │  ┌──────────────┐      ┌──────────────┐    │
+            │  │ writer       │      │ web (nginx)  │    │
+            │  │ writes the   │      │ serves the   │    │
+            │  │ index.html   │      │ index.html   │    │
+            │  └──────┬───────┘      └──────┬───────┘    │
+            │         │ volumeMount         │            │
+            │         ▼                     ▼            │
+            │  ┌──────────────────────────────────────┐  │
+            │  │ emptyDir "html": created with the    │  │
+            │  │ Pod, deleted with the Pod            │  │
+            │  └──────────────────────────────────────┘  │
+            └────────────────────────────────────────────┘
+            ```
             """,
         ),
         Task(
@@ -219,6 +235,18 @@ kubectl wait --for=condition=Ready pod/shared --timeout=90s
               Cluster-scoped. It is usually created automatically.
             - **PersistentVolumeClaim (PVC)**: a namespaced request: "I need 1Gi,
               read-write, from class X". Pods refer to claims, never directly to PVs.
+
+            ```diagram
+             namespace storage        │ cluster-scoped
+                                      │
+             Pod db ──▶ PVC data ─────┼─ bound 1:1 ─▶ PV pvc-…
+                        "1Gi, RWO,    │               a directory on
+                         class        │               the node's disk
+                         standard"    │                      ▲
+                                      │                      │ creates
+                                      │         StorageClass standard
+                                      │         provisioner local-path
+            ```
 
             When a PVC appears, the class's provisioner creates a matching PV and
             **binds** the two together, one to one. Try:

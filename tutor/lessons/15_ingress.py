@@ -246,6 +246,21 @@ LESSON = Lesson(
             - **HTTPRoute**: routing rules from host/path to Services, owned by the
               application team and attached to a Gateway.
 
+            ```diagram
+            curl -H 'Host: shop.example.test' http://node:port/
+               │
+               ▼
+            Gateway web, listener :80        GatewayClass eg
+              served by Envoy proxy Pods ◀── configured by the
+              behind a NodePort Service      Envoy Gateway controller
+               │
+               ▼
+            HTTPRoute shop: host shop.example.test
+               │
+               ▼
+            Service blue ──▶ blue Pods
+            ```
+
             The tutor has just installed **Envoy Gateway** {EG_VERSION}, one
             implementation of the Gateway API, plus a GatewayClass `eg`. It also
             deployed two small web apps in this namespace, `blue` and `green`, each with
@@ -361,6 +376,14 @@ kubectl apply -f route.yaml
                     - name: green
                       port: 80
                       weight: 20
+            ```
+
+            ```diagram
+                                 ┌─ weight 80 ─▶ Service blue
+            HTTPRoute shop ──────┤
+                                 └─ weight 20 ─▶ Service green
+
+            20 requests: about 16 answer blue, about 4 green
             ```
 
             Edit `route.yaml`, apply it, and fire some requests:

@@ -1,0 +1,745 @@
+"""Full-screen terminal UI: a course dashboard and a paged lesson view with a live cluster panel."""
+
+from __future__ import annotations
+
+import asyncio
+import os
+import re
+import shutil
+import signal
+import subprocess
+import textwrap
+
+from rich.text import Text
+from textual import on, work
+from textual.app import App, ComposeResult
+from textual.binding import Binding
+from textual.containers import Horizontal, Vertical, VerticalScroll
+from textual.screen import ModalScreen, Screen
+from textual.widgets import Footer, Input, Label, Markdown, OptionList, RichLog, Static
+from textual.widgets.option_list import Option
+
+from . import live
+from .course import SECTIONS, Course, Outcome
+from .kube import CLUSTER, KUBECONFIG, Kube, KubeError, cluster_exists, env
+from .lesson import Lesson, Page, Quiz, Task
+
+SHELL_PREFIX = 'k() { kubectl "$@"; }\n'
+
+# Commands that need the real terminal: interactive kubectl flags, editors, pagers.
+_INTERACTIVE_FLAGS = re.compile(r"\s-[a-z]*(it|ti)[a-z]*\b|\s--tty\b|(^|\s)(kubectl|k)\s+edit\b")
+_INTERACTIVE_PROGRAMS = {"vi", "vim", "nvim", "nano", "emacs", "less", "more", "top", "htop", "watch",
+                         "bash", "sh", "zsh", "ssh", "man", "k9s"}
+
+
+def is_interactive(line: str) -> bool:
+    if _INTERACTIVE_FLAGS.search(line):
+        return True
+    if line.startswith("!"):
+        first = line[1:].strip().split(" ", 1)[0]
+        return first.startswith("$") or os.path.basename(first) in _INTERACTIVE_PROGRAMS
+    return False
+
+
+def bar(done: int, total: int, width: int = 10) -> Text:
+    filled = round(width * done / total) if total else 0
+    t = Text("━" * filled, style="green")
+    t.append("━" * (width - filled), style="grey30")
+    return t
+
+
+def pct(done: int, total: int) -> int:
+    return round(100 * done / total) if total else 0
+
+
+# ---------------------------------------------------------------- confirm dialog
+
+
+class Confirm(ModalScreen[bool]):
+    BINDINGS = [("y", "answer(True)", "Yes"), ("n", "answer(False)", "No"), ("escape", "answer(False)", "Cancel")]
+
+    def __init__(self, question: str):
+        super().__init__()
+        self.question = question
+
+    def compose(self) -> ComposeResult:
+        with Vertical(id="dialog"):
+            yield Label(self.question)
+            yield Label(Text("y = yes   n = no", style="dim"))
+
+    def action_answer(self, value: bool):
+        self.dismiss(value)
+
+
+# ---------------------------------------------------------------- dashboard
+
+
+class Dashboard(Screen):
+    BINDINGS = [
+        Binding("enter", "open", "Open lesson", show=True),
+        Binding("r", "reset", "Reset lesson"),
+        Binding("u", "cluster_up", "Create cluster"),
+        Binding("q", "app.quit", "Quit"),
+    ]
+
+    def compose(self) -> ComposeResult:
+        yield Static(id="dash-header")
+        yield OptionList(id="outline")
+        yield Static(id="dash-status")
+        yield Footer()
+
+    @property
+    def course(self) -> Course:
+        return self.app.course
+
+    def on_mount(self):
+        self.refresh_outline()
+        self.check_cluster()
+
+    def on_screen_resume(self):
+        self.refresh_outline()
+
+    def on_resize(self):
+        self.refresh_outline()
+
+    def refresh_outline(self):
+        c = self.course
+        done, total = c.course_progress()
+        lessons_done = sum(c.lesson_complete(l) for l in c.lessons)
+        head = Text("k8slearn", style="bold cyan")
+        head.append("   Course progress ", style="bold")
+        head.append(f"{pct(done, total):>3}%  ", style="bold green")
+        head.append_text(bar(done, total, 40))
+        head.append(f"\n{done} of {total} exercises · {lessons_done} of {len(c.lessons)} lessons complete", style="dim")
+        self.query_one("#dash-header", Static).update(head)
+
+        ol = self.query_one("#outline", OptionList)
+        ol.clear_options()
+        current = None
+        by_number = {l.number: l for l in c.lessons}
+        for title, numbers in SECTIONS:
+            ol.add_option(Option(Text(f"\n{title.upper()}", style="bold cyan"), disabled=True))
+            for n in numbers:
+                l = by_number.get(n)
+                if not l:
+                    continue
+                d, t = c.lesson_progress(l)
+                if l.id == c.lesson.id:
+                    mark, style = "▶", "bold"
+                elif d == t:
+                    mark, style = "✔", ""
+                else:
+                    mark, style = " ", ""
+                line = Text(f" {mark} ", style="green" if mark == "✔" else "cyan", no_wrap=True, overflow="ellipsis")
+                title = l.title if len(l.title) <= 40 else l.title[:39] + "…"
+                line.append(f"{l.number:>2}  {title:<40}", style=style)
+                line.append_text(bar(d, t, 12))
+                line.append(f" {d:>2}/{t:<2}", style="dim")
+                room = self.app.size.width - 8
+                if room - len(line) >= 20:
+                    line.append(f"  {l.summary}", style="dim")
+                line.truncate(max(20, room), overflow="ellipsis")
+                ol.add_option(Option(line, id=l.id))
+                if l.id == c.lesson.id:
+                    current = ol.option_count - 1
+        if current is not None:
+            ol.highlighted = current
+        ol.focus()
+
+    @work(thread=True, group="cluster-status")
+    def check_cluster(self):
+        try:
+            exists = cluster_exists()
+            nodes = len(Kube().list("nodes", ns=None)) if exists else 0
+        except (KubeError, FileNotFoundError, OSError) as e:
+            exists, nodes = False, str(e)
+        self.app.call_from_thread(self._show_cluster, exists, nodes)
+
+    def _show_cluster(self, exists: bool, nodes):
+        self.cluster_ok = exists
+        if exists:
+            msg = Text(f"Cluster `{CLUSTER}`: running, {nodes} nodes", style="green")
+        else:
+            msg = Text("No practice cluster yet. Press u to create it (takes a minute or two).", style="yellow")
+        self.query_one("#dash-status", Static).update(msg)
+        self.refresh_bindings()
+
+    def check_action(self, action: str, parameters) -> bool | None:
+        if action == "cluster_up":
+            return not getattr(self, "cluster_ok", True)
+        return True
+
+    def _selected(self) -> Lesson | None:
+        ol = self.query_one("#outline", OptionList)
+        if ol.highlighted is None:
+            return None
+        opt = ol.get_option_at_index(ol.highlighted)
+        return self.course.lesson_by_id(opt.id) if opt.id else None
+
+    @on(OptionList.OptionSelected, "#outline")
+    def selected(self, event: OptionList.OptionSelected):
+        lesson = self.course.lesson_by_id(event.option.id)
+        if lesson:
+            self.app.open_lesson(lesson)
+
+    def action_open(self):
+        lesson = self._selected()
+        if lesson:
+            self.app.open_lesson(lesson)
+
+    def action_reset(self):
+        lesson = self._selected()
+        if not lesson:
+            return
+
+        def done(yes: bool | None):
+            if yes:
+                self.notify(f"Resetting lesson {lesson.number}...")
+                self.do_reset(lesson)
+
+        self.app.push_screen(Confirm(f"Reset lesson {lesson.number} ({lesson.title})? This deletes its namespace, files and progress."), done)
+
+    @work(thread=True, group="course")
+    def do_reset(self, lesson: Lesson):
+        self.course.reset(lesson)
+        self.app.call_from_thread(self.refresh_outline)
+        self.app.call_from_thread(self.notify, f"Lesson {lesson.number} reset.")
+
+    def action_cluster_up(self):
+        from .cli import cluster_cmd
+
+        with self.app.suspend():
+            rc = cluster_cmd(["up"])
+            if rc == 0:
+                self.course.forget_all_cluster_state()
+            input("\nPress Enter to return to the tutor...")
+        self.check_cluster()
+
+
+# ---------------------------------------------------------------- lesson view
+
+class LessonScreen(Screen):
+    BINDINGS = [
+        Binding("left", "prev", "Prev", priority=True),
+        Binding("right", "next", "Next", priority=True),
+        Binding("c", "check", "Check"),
+        Binding("h", "hint", "Hint"),
+        Binding("x", "solution", "Solution"),
+        # Every command starts with `k` or `!`, so typing one starts the command bar.
+        # These are priority bindings: Textual runs those before it forwards the next
+        # key, so a fast burst ("kubectl run ...") lands in the bar, not on shortcuts.
+        # check_action turns them off while the bar has focus, so they type normally.
+        Binding("colon", "command", "Command", priority=True),
+        Binding("a", "command", "Answer", show=False, priority=True),
+        Binding("k", "start_command('k')", show=False, priority=True),
+        Binding("exclamation_mark", "start_command('!')", show=False, priority=True),
+        Binding("s", "shell", "Shell"),
+        Binding("v", "toggle_live", "Live"),
+        Binding("o", "toggle_output", "Output"),
+        Binding("d", "dashboard", "Dashboard"),
+        Binding("r", "reset", "Reset"),
+        Binding("q", "quit", "Quit"),
+        Binding("escape", "escape", "Stop", priority=True),
+        Binding("up", "history(-1)", show=False, priority=True),
+        Binding("down", "history(1)", show=False, priority=True),
+    ]
+
+    def __init__(self, cleanup: Lesson | None = None):
+        super().__init__()
+        self.pending_cleanup = cleanup
+        self.busy: str | None = None
+        self.result: Outcome | None = None
+        self.show_solution: str | None = None
+        self.solution_armed = False
+        self.proc: asyncio.subprocess.Process | None = None
+        self.history: list[str] = []
+        self.hist_pos = 0
+        self.tracker = live.Tracker()
+        self.snap: live.Snapshot | None = None
+
+    @property
+    def course(self) -> Course:
+        return self.app.course
+
+    def compose(self) -> ComposeResult:
+        with Horizontal(id="top"):
+            yield Static(id="top-left")
+            yield Static(id="top-right")
+        yield Static(id="steps")
+        with Horizontal(id="main"):
+            with VerticalScroll(id="content"):
+                yield Markdown(id="text")
+                yield Markdown(id="feedback")
+            with VerticalScroll(id="livebox"):
+                yield Static(id="live")
+        yield RichLog(id="output", wrap=False, markup=False, highlight=False, max_lines=2000)
+        yield Input(id="cmd", select_on_focus=False)
+        yield Footer()
+
+    def on_mount(self):
+        box = self.query_one("#livebox")
+        box.border_title = "LIVE"
+        if self.app.size.width < 100:
+            box.display = False
+            self.notify("Live view hidden: the terminal is narrow. Press v to show it.")
+        self.show_step()
+        self.set_interval(2.0, self.poll_live)
+        self.poll_live()
+
+    # ------------------------------------------------------------ rendering
+
+    def show_step(self):
+        c = self.course
+        l, s = c.lesson, c.step
+        self.result, self.show_solution, self.solution_armed = None, None, False
+
+        done, total = c.course_progress()
+        self.query_one("#top-left", Static).update(Text(f"Lesson {l.number} · {l.title}", style="bold"))
+        right = Text(f"course {pct(done, total)}% ", style="dim")
+        right.append_text(bar(done, total, 20))
+        self.query_one("#top-right", Static).update(right)
+        self.render_steps()
+
+        body = textwrap.dedent(s.text).strip("\n")
+        if isinstance(s, Task):
+            body += "\n\n---\n\n**Your turn.** Type the commands (just start with `kubectl` or `k`), then press **c** to check."
+        elif isinstance(s, Quiz):
+            body += "\n\n---\n\n**Question.** Find the answer with kubectl, then type it below and press Enter."
+        else:
+            body += "\n\n---\n\nPress **→** to continue."
+        self.query_one("#text", Markdown).update(body)
+        self.query_one("#content").scroll_home(animate=False)
+
+        cmd = self.query_one("#cmd", Input)
+        cmd.value = ""
+        if isinstance(s, Quiz):
+            cmd.placeholder = "Type your answer here (commands work too: kubectl …  k …  !shell)"
+            self.set_focus(cmd)
+        else:
+            cmd.placeholder = "Start typing kubectl …, k … or !shell to run a command"
+            self.focus_text()
+        self.render_feedback()
+        self.query_one("#livebox").border_title = f"LIVE · namespace {l.namespace or 'kube-system'}"
+        if self.pending_cleanup or c.needs_prepare():
+            self.prepare()
+        self.refresh_bindings()
+
+    def render_steps(self):
+        c = self.course
+        l, i = c.lesson, c.idx
+        t = Text(" ")
+        for j, st in enumerate(l.steps):
+            if j == i:
+                t.append("◉", style="bold cyan")
+            elif isinstance(st, Page):
+                t.append("•", style="grey50")
+            elif c.is_done(l, j):
+                t.append("●", style="green")
+            else:
+                t.append("○", style="grey50")
+            t.append(" ")
+        s = c.step
+        kind = "READ" if isinstance(s, Page) else "TASK" if isinstance(s, Task) else "QUESTION"
+        t.append(f"  step {i + 1}/{len(l.steps)} · ", style="dim")
+        t.append(s.title, style="bold")
+        t.append(f"  [{kind}]", style={"READ": "grey50", "TASK": "yellow", "QUESTION": "magenta"}[kind])
+        if c.is_done(l, i):
+            t.append("  ✔ done", style="green")
+        self.query_one("#steps", Static).update(t)
+
+    def render_feedback(self):
+        parts = []
+        fb = self.query_one("#feedback", Markdown)
+        fb.remove_class("ok", "bad", "hint", "busy")
+        cls = None
+        if self.busy:
+            parts.append(f"⏳ {self.busy}")
+            cls = "busy"
+        hints = self.course.hints_shown()
+        total = len(getattr(self.course.step, "hints", []))
+        for n, h in enumerate(hints, 1):
+            parts.append(f"**Hint {n}/{total}:** {h}")
+            cls = cls or "hint"
+        if self.show_solution:
+            parts.append("**Solution:**\n\n" + self.show_solution)
+            cls = "hint"
+        if self.result:
+            r = self.result
+            if r.ok:
+                text = f"✔ **{r.message}**"
+                if r.explain:
+                    text += "\n\n" + textwrap.dedent(r.explain).strip()
+                last = self.course.idx == len(self.course.lesson.steps) - 1
+                text += "\n\nPress **→** to " + ("finish the lesson." if last else "continue.")
+                parts.append(text)
+                cls = "ok"
+            else:
+                parts.append(f"✘ {r.message}")
+                cls = "bad"
+        fb.display = bool(parts)
+        if cls:
+            fb.add_class(cls)
+        fb.update("\n\n".join(parts))
+        if self.result or self.show_solution:
+            self.call_after_refresh(self.query_one("#content").scroll_end, animate=False)
+
+    def refresh_header_progress(self):
+        done, total = self.course.course_progress()
+        right = Text(f"course {pct(done, total)}% ", style="dim")
+        right.append_text(bar(done, total, 20))
+        self.query_one("#top-right", Static).update(right)
+        self.render_steps()
+
+    # ------------------------------------------------------------ cluster work (threads)
+
+    def _log(self, msg: str):
+        if " failed:" in msg:
+            self.app.call_from_thread(self._set_result, Outcome(False, msg))
+        else:
+            self.app.call_from_thread(self._set_busy, msg)
+
+    def _set_busy(self, msg: str | None):
+        self.busy = msg
+        self.render_feedback()
+
+    def _set_result(self, outcome: Outcome):
+        self.result = outcome
+        self.render_feedback()
+        self.refresh_header_progress()
+
+    @work(thread=True, group="prepare")
+    def prepare(self):
+        self.app.call_from_thread(self._set_busy, "Preparing the cluster for this step...")
+        try:
+            if self.pending_cleanup:
+                old, self.pending_cleanup = self.pending_cleanup, None
+                self.course.cleanup_lesson(old, self._log)
+            self.course.prepare(self._log)
+        except KubeError as e:
+            self.app.call_from_thread(self._set_result, Outcome(False, str(e)))
+        finally:
+            self.app.call_from_thread(self._prepared)
+
+    def _prepared(self):
+        self.busy = None
+        self.render_feedback()
+        # The learner may have moved on while setup ran.
+        if self.course.needs_prepare():
+            self.prepare()
+
+    def _guard(self) -> bool:
+        if self.busy:
+            self.notify("Wait a moment: the cluster is being prepared.", severity="warning")
+            return False
+        return True
+
+    def action_check(self):
+        s = self.course.step
+        if isinstance(s, Page):
+            self.notify("Nothing to check on this page. Press → to continue.")
+            return
+        if isinstance(s, Quiz):
+            self.action_command()
+            self.notify("This step is a question: type your answer and press Enter.")
+            return
+        if self._guard():
+            self._set_busy("Checking...")
+            self.run_check()
+
+    @work(thread=True, group="grade")
+    def run_check(self):
+        outcome = self.course.check()
+        self.app.call_from_thread(self._graded, outcome)
+
+    @work(thread=True, group="grade")
+    def run_answer(self, text: str):
+        outcome = self.course.answer(text)
+        self.app.call_from_thread(self._graded, outcome)
+
+    def _graded(self, outcome: Outcome):
+        self.busy = None
+        self._set_result(outcome)
+        if outcome.ok:
+            self.focus_text()
+
+    # ------------------------------------------------------------ navigation
+
+    def check_action(self, action: str, parameters) -> bool | None:
+        cmd = self.query_one("#cmd", Input)
+        typing = self.focused is cmd
+        if action in ("prev", "next"):
+            return not typing or cmd.value == ""
+        if action == "history":
+            return typing
+        if action in ("command", "start_command"):
+            return not typing
+        if action == "escape":
+            return typing or self.proc is not None
+        return True
+
+    def action_prev(self):
+        c = self.course
+        if c.idx > 0:
+            c.set_step(c.idx - 1)
+            self.show_step()
+
+    def action_next(self):
+        c = self.course
+        if c.idx < len(c.lesson.steps) - 1:
+            c.set_step(c.idx + 1)
+            self.show_step()
+            return
+        l = c.lesson
+        if c.lesson_complete(l):
+            self.app.notify(f"Lesson {l.number} complete: {l.title}.", title="Well done")
+        else:
+            todo = [str(i + 1) for i in c.gradable(l) if not c.is_done(l, i)]
+            self.app.notify(f"End of lesson {l.number}. Unfinished steps: {', '.join(todo)}.", severity="warning")
+        self.app.pop_screen()
+
+    def action_quit(self):
+        self.app.exit()
+
+    def action_dashboard(self):
+        self.app.pop_screen()
+
+    def action_hint(self):
+        if not getattr(self.course.step, "hints", []):
+            self.notify("No hints for this step." + (" Press x for the solution." if isinstance(self.course.step, Task) else ""))
+            return
+        if not self.course.next_hint():
+            self.notify("No more hints. Press x to see the solution.")
+        self.render_feedback()
+
+    def action_solution(self):
+        if isinstance(self.course.step, Page):
+            self.notify("Nothing to solve on this page.")
+            return
+        if not self.solution_armed:
+            self.solution_armed = True
+            self.notify("Press x again to show the solution. (Try h for a hint first.)")
+            return
+        self.load_solution()
+
+    @work(thread=True, group="grade")
+    def load_solution(self):
+        try:
+            text = self.course.solution()
+        except KubeError as e:
+            text = f"(could not compute the answer: {e})"
+        self.app.call_from_thread(self._show_solution, text)
+
+    def _show_solution(self, text: str):
+        self.show_solution = text
+        self.render_feedback()
+
+    def action_reset(self):
+        l = self.course.lesson
+
+        def done(yes: bool | None):
+            if yes:
+                self.do_reset()
+
+        self.app.push_screen(Confirm(f"Reset lesson {l.number}? This deletes its namespace and files, and starts it over."), done)
+
+    @work(thread=True, group="prepare")
+    def do_reset(self):
+        self.app.call_from_thread(self._set_busy, "Resetting the lesson...")
+        self.course.reset(log=self._log)
+        self.app.call_from_thread(self._after_reset)
+
+    def _after_reset(self):
+        self.busy = None
+        self.show_step()
+
+    # ------------------------------------------------------------ live view
+
+    def poll_live(self):
+        if self.query_one("#livebox").display:
+            self.fetch_live()
+
+    @work(exclusive=True, group="live")
+    async def fetch_live(self):
+        ns = self.course.lesson.namespace or "kube-system"
+        snap = await live.fetch(ns)
+        self.tracker.update(snap)
+        self.snap = snap
+        box = self.query_one("#livebox")
+        self.query_one("#live", Static).update(live.render(snap, self.tracker, box.size.width - 2))
+
+    def action_toggle_live(self):
+        box = self.query_one("#livebox")
+        box.display = not box.display
+        if box.display:
+            self.fetch_live()
+
+    # ------------------------------------------------------------ commands
+
+    def action_command(self):
+        self.set_focus(self.query_one("#cmd", Input))
+
+    def action_start_command(self, first: str):
+        cmd = self.query_one("#cmd", Input)
+        self.set_focus(cmd)
+        cmd.value = first
+        cmd.cursor_position = len(first)
+
+    def focus_text(self):
+        self.set_focus(self.query_one("#content"))
+
+    def action_toggle_output(self):
+        out = self.query_one("#output", RichLog)
+        out.display = not out.display
+
+    def action_escape(self):
+        if self.proc is not None:
+            try:
+                os.killpg(self.proc.pid, signal.SIGTERM)
+            except ProcessLookupError:
+                pass
+            return
+        self.focus_text()
+
+    def action_history(self, delta: int):
+        if not self.history:
+            return
+        self.hist_pos = max(0, min(len(self.history), self.hist_pos + delta))
+        cmd = self.query_one("#cmd", Input)
+        cmd.value = self.history[self.hist_pos] if self.hist_pos < len(self.history) else ""
+        cmd.cursor_position = len(cmd.value)
+
+    @on(Input.Submitted, "#cmd")
+    def submitted(self, event: Input.Submitted):
+        line = event.value.strip()
+        event.input.value = ""
+        if not line:
+            return
+        if not self.history or self.history[-1] != line:
+            self.history.append(line)
+        self.hist_pos = len(self.history)
+        if line.startswith("!") or re.match(r"^(kubectl|k)(\s|$)", line):
+            self.run_command(line)
+            # Hand the keyboard back to the shortcuts (c to check, and so on). On a
+            # question the learner usually types the answer next, so stay in the bar.
+            if not isinstance(self.course.step, Quiz):
+                self.focus_text()
+        elif isinstance(self.course.step, Quiz):
+            if self._guard():
+                self._set_busy("Checking your answer...")
+                self.run_answer(line)
+        else:
+            self.notify("Commands start with kubectl, k, or ! for any other shell command.", severity="warning")
+
+    def run_command(self, line: str):
+        script = SHELL_PREFIX + (line[1:] if line.startswith("!") else line)
+        cwd = self.course.lesson_dir()
+        cwd.mkdir(parents=True, exist_ok=True)
+        if is_interactive(line):
+            with self.app.suspend():
+                print(f"\033[36m$ {line}\033[0m  (the tutor resumes when this command exits)\n")
+                subprocess.run(["bash", "-c", script], cwd=cwd, env=env())
+            self.fetch_live()
+            return
+        if self.proc is not None:
+            self.notify("A command is still running. Press Esc to stop it.", severity="warning")
+            return
+        out = self.query_one("#output", RichLog)
+        out.display = True
+        out.write(Text(f"$ {line}", style="bold cyan"))
+        self.stream(script, str(cwd))
+
+    @work(group="cmd")
+    async def stream(self, script: str, cwd: str):
+        out = self.query_one("#output", RichLog)
+        proc = await asyncio.create_subprocess_exec(
+            "bash", "-c", script, cwd=cwd, env=env(),
+            stdin=asyncio.subprocess.DEVNULL, stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.STDOUT, start_new_session=True,
+        )
+        self.proc = proc
+        self.refresh_bindings()
+        try:
+            assert proc.stdout is not None
+            async for raw in proc.stdout:
+                out.write(Text(raw.decode(errors="replace").rstrip("\n")))
+            rc = await proc.wait()
+            if rc not in (0, -signal.SIGTERM):
+                out.write(Text(f"(exit status {rc})", style="red"))
+            elif rc == -signal.SIGTERM:
+                out.write(Text("(stopped)", style="yellow"))
+        finally:
+            self.proc = None
+            self.refresh_bindings()
+        self.fetch_live()
+
+    def action_shell(self):
+        d = self.course.lesson_dir()
+        d.mkdir(parents=True, exist_ok=True)
+        sh = os.environ.get("SHELL", "/bin/bash")
+        envs = [f"KUBECONFIG={KUBECONFIG}", "K8SLEARN=1"]
+        if os.environ.get("REX_BLOCK") and shutil.which("rex"):
+            cmd = ["rex", "run", "--split=below", "--ratio", "40", "-b", os.environ["REX_BLOCK"],
+                   "--shell=none", "--", "env", *envs, "sh", "-c", 'cd "$1" && exec "$2"', "sh", str(d), sh]
+        elif os.environ.get("TMUX") and shutil.which("tmux"):
+            cmd = ["tmux", "split-window", "-v", "-l", "40%", "-c", str(d), "env", *envs, sh]
+        else:
+            with self.app.suspend():
+                print(f"Shell in {d} with KUBECONFIG={KUBECONFIG}. Type `exit` to return to the tutor.\n")
+                e = env()
+                e["K8SLEARN"] = "1"
+                subprocess.run([sh], cwd=d, env=e)
+            return
+        r = subprocess.run(cmd, capture_output=True, text=True)
+        if r.returncode == 0:
+            self.notify("Opened a shell below, already pointed at the tutor cluster.")
+        else:
+            self.notify(f"Could not open a shell: {(r.stderr or r.stdout).strip()}", severity="error")
+
+
+# ---------------------------------------------------------------- app
+
+CSS = """
+Screen { background: $background; }
+#dash-header { padding: 1 2 0 2; height: auto; }
+#outline { height: 1fr; margin: 1 1 0 1; border: none; background: $background; }
+#outline > .option-list--option { padding: 0 1; }
+#dash-status { padding: 0 2; height: 1; }
+
+#top { height: 1; background: $boost; padding: 0 1; }
+#top-left { width: 1fr; }
+#top-right { width: auto; }
+#steps { height: 1; padding: 0 1; margin-bottom: 1; }
+#main { height: 1fr; }
+#content { width: 3fr; padding: 0 2 0 1; }
+#text { margin: 0; }
+#feedback { margin: 1 0 1 0; padding: 0 1; border: round $panel-lighten-2; display: none; }
+#feedback.ok { border: round $success; }
+#feedback.bad { border: round $error; }
+#feedback.hint { border: round $secondary; }
+#feedback.busy { border: round $warning; }
+#livebox { width: 2fr; max-width: 60; border: round $primary-darken-1; border-title-color: $text-muted; padding: 0 1; }
+#output { height: 12; border-top: solid $panel-lighten-1; display: none; padding: 0 1; }
+#cmd { margin: 0 0; }
+Confirm { align: center middle; }
+#dialog { width: 70; height: auto; padding: 1 2; border: thick $warning; background: $surface; }
+"""
+
+
+class TutorApp(App):
+    TITLE = "k8slearn"
+    CSS = CSS
+
+    def __init__(self):
+        super().__init__()
+        self.course = Course()
+
+    def on_mount(self):
+        self.push_screen(Dashboard())
+
+    def open_lesson(self, lesson: Lesson):
+        old = self.course.select_lesson(lesson)
+        self.push_screen(LessonScreen(cleanup=old))
+
+
+def run():
+    TutorApp().run()

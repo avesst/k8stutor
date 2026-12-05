@@ -174,6 +174,21 @@ LESSON = Lesson(
             - **limits**: the ceiling, enforced by the kubelet through **cgroups**, the
               same mechanism as systemd's `CPUQuota=` and `MemoryMax=`.
 
+            ```diagram
+            Node with 2 CPU (2000m) allocatable:
+            ┌────────────────────────────────────────────┐
+            │███████████████▓▓▓▓▓▓▓▓▓░░░░░░░░░░░░░░░░░░░░│
+            └────────────────────────────────────────────┘
+             █ Pod A requests 700m    ▓ Pod B requests 400m
+             ░ 900m unreserved: a new Pod fits only if its
+               CPU requests add up to 900m or less
+
+            usage:  below request   request..limit   above limit
+                    guaranteed,     allowed if the   CPU: throttled
+                    booked by the   node has spare   memory: the
+                    scheduler       capacity         kernel OOM-kills
+            ```
+
             The two resources behave very differently at the limit:
 
             - **CPU** is compressible. A container that hits its CPU limit is
@@ -221,6 +236,15 @@ kubectl wait --for=condition=Ready pod/limited --timeout=90s
             - **Burstable**: at least one request or limit is set, but the Pod is not
               Guaranteed.
             - **BestEffort**: nothing is set. Evicted first.
+
+            ```diagram
+            Node runs short of memory: who is evicted first?
+
+             first ▶ BestEffort   no requests or limits at all
+                     Burstable    some requests or limits set
+             last  ▶ Guaranteed   requests == limits for CPU
+                                  and memory, in every container
+            ```
 
             Which QoS class did `limited` get?
 

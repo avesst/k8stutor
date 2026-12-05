@@ -129,6 +129,19 @@ LESSON = Lesson(
 
             A **CronJob** is a Job factory: on a cron schedule, it creates a Job from a
             template.
+
+            ```diagram
+            CronJob heartbeat   schedule "*/5 * * * *"
+               │ every 5 minutes, creates
+               ▼
+            Job heartbeat-29061440   wants 1 Pod to exit 0
+               │
+               ├─▶ Pod …-x7k2q  ✖ exit 1  retry after 10s
+               ├─▶ Pod …-p9d4m  ✖ exit 1  retry after 20s
+               └─▶ Pod …-c3v8n  ✔ exit 0  Job Complete
+
+            More failures than backoffLimit: the Job is Failed
+            ```
             """,
         ),
         Task(
@@ -226,7 +239,7 @@ kubectl wait --for=condition=Complete job/batch --timeout=150s
             text="""
             CronJob schedules use the same five fields as crontab:
 
-            ```
+            ```diagram
             ┌───────── minute (0-59)
             │ ┌─────── hour (0-23)
             │ │ ┌───── day of month (1-31)

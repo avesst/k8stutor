@@ -24,7 +24,7 @@ def count(selector):
 def check_owner(k):
     shop = k.list("pods", selector="app=shop")
     if not shop:
-        fail("No Pods with `app=shop` found. Was the lesson reset? Try `reset`.")
+        fail("No Pods with `app=shop` found. Was the lesson reset? Press r to reset the lesson.")
     missing = [p["metadata"]["name"] for p in shop if labels(p).get("owner") != "team-a"]
     if missing:
         fail(f"These `app=shop` Pods lack `owner=team-a`: {', '.join(missing)}. One command can label them all: use `-l`.")
@@ -74,6 +74,17 @@ LESSON = Lesson(
             Pods by label, a Service finds where to send traffic by label, and a
             NetworkPolicy picks the Pods it protects by label. There are no hard links
             between these objects, only queries.
+
+            ```diagram
+             Service shop                 selector: app=shop
+                 │
+                 ├──────▶ Pod   app=shop  tier=frontend    match
+                 ├──────▶ Pod   app=shop  tier=backend     match
+                 ╳        Pod   app=blog  tier=frontend    no match
+            
+             Deployments, Services and NetworkPolicies all find
+             their Pods with a query like this, never by name.
+            ```
 
             Compare it to grouping hosts in an Ansible inventory, except every object
             can be in many groups at once and the groups are dynamic queries.
@@ -176,6 +187,15 @@ LESSON = Lesson(
 
             Some objects are not namespaced at all (Nodes, Namespaces themselves,
             PersistentVolumes): `kubectl api-resources --namespaced=false`.
+
+            ```diagram
+             cluster
+             ├─ namespace labels          Pods, Services, ...
+             ├─ namespace labels-staging  same names allowed here
+             ├─ namespace kube-system     the control plane's Pods
+             └─ cluster-scoped (no namespace):
+                  Nodes, Namespaces, PersistentVolumes
+            ```
 
             Create a namespace `{EXTRA_NS}` and run a Pod named `web` in it:
 

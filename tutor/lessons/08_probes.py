@@ -177,6 +177,20 @@ LESSON = Lesson(
               paused until it passes once. Use it for slow starters, so that liveness
               does not kill them during boot.
 
+            ```diagram
+                          kubelet asks the container,
+                             every periodSeconds
+                                      │
+                   ┌──────────────────┼──────────────────┐
+                   ▼                  ▼                  ▼
+             startupProbe       livenessProbe      readinessProbe
+             "booted yet?"      "still alive?"     "may it serve?"
+             until it passes,   fails N times:     fails: removed
+             the other two      container is       from Service
+             are paused         restarted          endpoints, no
+                                (RESTARTS +1)      restart
+            ```
+
             Each probe is an `httpGet` (2xx/3xx is success), a `tcpSocket` (the port
             accepts connections), a `grpc` call, or an `exec` (a command whose exit
             code is 0).
@@ -252,6 +266,13 @@ kubectl exec "$pod" -- rm /usr/share/nginx/html/index.html
             This is the point of readiness: the Service only load-balances to Pods that
             say they are ready. During a rolling update (lesson 5), it keeps traffic
             away from new Pods until they can serve it.
+
+            ```diagram
+             Service web ──▶ EndpointSlice web
+                             ├─ Pod A  Ready ✔ ─▶ gets traffic
+                             └─ Pod B  Ready ✘    no traffic; keeps
+                                                  running, no restart
+            ```
 
             Note that readiness never **fixes** anything. The broken Pod would stay
             unready forever.

@@ -52,6 +52,21 @@ LESSON = Lesson(
               (`containerd`) do it. `kube-proxy` programs iptables/nftables so that
               Service IPs work.
 
+            ```diagram
+                         ┌────────── control plane node ─────────┐
+             kubectl ───▶│ kube-apiserver ◀────▶ etcd            │
+              (HTTPS)    │   ▲   ▲                               │
+                         │   │   kube-scheduler                  │
+                         │   └── kube-controller-manager         │
+                         └───────────────────┬───────────────────┘
+                             kubelets watch  │  the API server
+                      ┌──────────────────────┴───┐
+             ┌────────┴──── worker ───┐ ┌────────┴──── worker ───┐
+             │ kubelet     kube-proxy │ │ kubelet     kube-proxy │
+             │ containerd ──▶ Pods    │ │ containerd ──▶ Pods    │
+             └────────────────────────┘ └────────────────────────┘
+            ```
+
             Your practice cluster runs in **kind** (Kubernetes in Docker): each "node" is
             a Docker container that runs its own systemd, kubelet and containerd. Try:
 
@@ -152,6 +167,17 @@ LESSON = Lesson(
             object at a URL like `/api/v1/namespaces/default/pods/web`. Every object
             has `apiVersion`, `kind`, `metadata` (name, namespace, labels) and usually
             `spec` (what you want) and `status` (what is actually there).
+
+            ```diagram
+             GET /api/v1/namespaces/default/pods/web
+             ┌─────────────────────────────────────┐
+             │ apiVersion: v1                      │
+             │ kind: Pod                           │
+             │ metadata: name, namespace, labels   │ ◀ who it is
+             │ spec:     containers, volumes, ...  │ ◀ what you want
+             │ status:   phase, podIP, conditions  │ ◀ what is there
+             └─────────────────────────────────────┘
+            ```
             """,
         ),
         Quiz(

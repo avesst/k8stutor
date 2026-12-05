@@ -155,6 +155,15 @@ LESSON = Lesson(
             - `api`: an nginx Deployment behind the Service `api`.
             - `toolbox`: a busybox Pod for testing from inside the cluster.
 
+            ```diagram
+            toolbox ──wget──▶ Service web ──▶ web Pods (nginx)
+                                                 │ mounts
+                                                 ▼
+                                            ConfigMap web-content
+
+            toolbox ──wget──▶ Service api ──▶ api Pods (nginx)
+            ```
+
             There are **four faults**. Each of the next steps names a
             symptom; find the cause and fix it. Fix things the GitOps-friendly way if
             you like (`kubectl get ... -o yaml > file`, edit, `kubectl apply -f`), or
@@ -162,8 +171,8 @@ LESSON = Lesson(
 
             The method matters more than the answer. Work from the outside in:
             {METHOD}
-            The hints point you to the right tool, not to the answer. Use `solution`
-            only as a last resort.
+            The hints (press h) point you to the right tool, not to the answer. Use the
+            solution (press x) only as a last resort.
             """,
         ),
         Task(
@@ -263,6 +272,13 @@ kubectl rollout status deployment/web --timeout=120s""",
             4. **Still unclear?** Test from inside with a toolbox Pod, or attach a
                debug container: `kubectl debug -it <pod> --image=busybox:1.37
                --target=<container>`.
+
+            ```diagram
+             get all ──▶ describe ──▶ events ──▶ logs ──▶ endpoints
+             what       spec and     what the   what the  does the
+             exists?    conditions   cluster    program   Service
+                                     did        said      find Pods?
+            ```
 
             Fix the source (the manifest in git), not only the live object. Otherwise
             the next deploy, or a GitOps sync, brings the bug back.

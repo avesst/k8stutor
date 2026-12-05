@@ -102,6 +102,21 @@ LESSON = Lesson(
 
             The old ReplicaSet is kept, scaled to 0. That is your rollback.
 
+            ```diagram
+             kubectl set image deployment/web ...
+                      │
+                      ▼  new Pod template  =  new ReplicaSet
+             ┌ ReplicaSet web-old ┐        ┌ ReplicaSet web-new ┐
+             │ nginx:1.27  ●●●●   │        │ nginx:1.28         │
+             └────────────────────┘        └────────────────────┘
+               then, in small steps:  new +1 ─▶ wait until Ready
+                                      old -1 ─▶ repeat
+             ┌ ReplicaSet web-old ┐        ┌ ReplicaSet web-new ┐
+             │ nginx:1.27  (0)    │        │ nginx:1.28  ●●●●   │
+             └────────────────────┘        └────────────────────┘
+               kept at 0 replicas: that is your rollback
+            ```
+
             Changes outside the template, such as `replicas`, do not trigger a rollout.
             The alternative strategy, `Recreate`, kills all old Pods first. Use it only
             when two versions must never run at the same time.
@@ -136,8 +151,8 @@ LESSON = Lesson(
             kubectl get rs
             ```
 
-            Run `kubectl get pods -w` in another terminal (`./k8slearn shell`) during the
-            rollout to see Pods come and go.
+            Watch the live view on the right during the rollout to see Pods come and
+            go, or run `kubectl get pods -w` in the shell beside the tutor (press s).
 
             A note on GitOps: `kubectl set image` changes only the live object. Your
             `web.yaml` still says 1.27, and the next `kubectl apply -f web.yaml` would roll

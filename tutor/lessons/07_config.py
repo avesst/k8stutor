@@ -112,6 +112,20 @@ LESSON = Lesson(
             - as **environment variables**, set once when the container starts;
             - as **files** in a mounted volume: each key becomes a file. Think of it as
               the kubelet dropping files into `/etc/app/` for you.
+
+            ```diagram
+             ConfigMap app-config               Pod app
+             ┌────────────────────┐ envFrom   ┌──────────────────────┐
+             │ GREETING: hello    │──────────▶│ $GREETING  $COLOR    │
+             │ COLOR:    blue     │──┐        │ (fixed at start)     │
+             └────────────────────┘  │ volume │                      │
+                                     └───────▶│ /etc/app/GREETING    │
+             Secret app-secret                │ /etc/app/COLOR       │
+             ┌────────────────────┐           │ (kubelet updates)    │
+             │ PASSWORD: czNjcjN0 │──────────▶│ $PASSWORD            │
+             └────────────────────┘  env      └──────────────────────┘
+                      (base64 of s3cr3t)
+            ```
             """,
         ),
         Task(

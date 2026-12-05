@@ -139,6 +139,18 @@ kubectl delete clusterrole k8slearn-node-reader --ignore-not-found
             `/var/run/secrets/kubernetes.io/serviceaccount/`, and
             `system:serviceaccount:<namespace>:<name>` is its user name.
 
+            ```diagram
+            kubectl, or a Pod ──HTTPS──▶ kube-apiserver
+                                            │
+                 1 authentication ──────────┤ who are you?
+                   client cert, OIDC token, │
+                   ServiceAccount token     │
+                 2 authorization (RBAC) ────┤ may you do this?
+                 3 admission control ───────┤ policies, defaults
+                                            ▼
+                                          etcd
+            ```
+
             RBAC has four object types:
 
             - **Role**: a list of rules (verbs on resources) valid in one namespace.
@@ -244,6 +256,14 @@ kubectl apply -f role.yaml
             kubectl create rolebinding viewer-pod-reader --role=pod-reader --serviceaccount=rbac:viewer
             kubectl auth can-i list pods --as=system:serviceaccount:rbac:viewer
             kubectl auth can-i delete pods --as=system:serviceaccount:rbac:viewer
+            ```
+
+            ```diagram
+            Role pod-reader                      ServiceAccount
+            get, list, watch on pods             viewer (ns rbac)
+                    ▲                                    ▲
+                    │ roleRef                   subjects │
+                    └── RoleBinding viewer-pod-reader ───┘
             ```
 
             Look at what the binding contains with `kubectl get rolebinding

@@ -77,6 +77,18 @@ LESSON = Lesson(
             terms: a group of processes put into the same network and IPC namespaces with
             `unshare`, each with its own mount namespace and cgroup.
 
+            ```diagram
+             ┌────────────── Pod web  (IP 10.244.1.5) ─────────────┐
+             │ shared: one network namespace (IP, localhost,       │
+             │         ports) and the Pod's volumes                │
+             │ ┌──────────────────┐ localhost ┌──────────────────┐ │
+             │ │ container: nginx │◀─────────▶│ container:       │ │
+             │ │ listens on :80   │           │ log shipper      │ │
+             │ └──────────────────┘           │ (optional)       │ │
+             │                                └──────────────────┘ │
+             └─────────────────────────────────────────────────────┘
+            ```
+
             Most Pods hold a single container. Extra containers are for tightly coupled
             helpers, such as a log shipper or a proxy ("sidecars").
 
@@ -95,6 +107,21 @@ LESSON = Lesson(
 
             ```
             kubectl run web --image=nginx:1.27-alpine
+            ```
+
+            ```diagram
+             kubectl run web
+                    │
+                    ▼
+             API server stores the Pod (no node assigned yet)
+                    │
+                    ▼
+             kube-scheduler picks a node, sets spec.nodeName
+                    │
+                    ▼
+             kubelet on that node: pull image, start container
+            
+             STATUS:  Pending ──▶ ContainerCreating ──▶ Running
             ```
 
             Then watch it start (Ctrl-C stops watching):

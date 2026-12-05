@@ -56,7 +56,7 @@ def probe(k, url):
     """Fetch a URL from inside a web Pod. Returns (ok, output)."""
     pods = [p for p in pods_for(k, "app=web") if pod_ready(p)]
     if not pods:
-        fail("No ready `web` Pods to test from. Is the `web` Deployment still there? (`reset` recreates it.)")
+        fail("No ready `web` Pods to test from. Is the `web` Deployment still there? (Press r to reset the lesson; that recreates it.)")
     rc, out = k.exec(pods[0]["metadata"]["name"], "wget", "-q", "-T", "3", "-O", "-", url)
     return rc == 0, out
 
@@ -161,6 +161,22 @@ LESSON = Lesson(
             - a **label selector**: the Service sends traffic to every Ready Pod whose
               labels match. The current list of Pod IPs is kept in **EndpointSlice**
               objects, which the control plane updates as Pods come and go.
+
+            ```diagram
+             client Pod: wget http://web
+                  │  CoreDNS: web.services.svc.cluster.local
+                  ▼          = 10.96.x.y  (ClusterIP, virtual)
+             ┌────────────────────────────────────────────┐
+             │ kube-proxy rules on every node: DNAT to    │
+             │ one of the IPs in EndpointSlice web        │
+             └──────────┬─────────────────────┬───────────┘
+                        ▼                     ▼
+             ┌ Pod web-… ────────┐ ┌ Pod web-… ────────┐
+             │ app=web  Ready    │ │ app=web  Ready    │
+             │ 10.244.1.5:80     │ │ 10.244.2.7:80     │
+             └───────────────────┘ └───────────────────┘
+             The selector app=web decides who is in the slice.
+            ```
 
             The tutor created a Deployment `web` (2 nginx Pods, label `app=web`) in
             namespace `services`.
@@ -270,6 +286,20 @@ sleep 3
             node and forwards it to the Pods. It is the simplest way in from outside.
             Cloud setups use `type: LoadBalancer` on top of this, and lesson 15 covers
             HTTP routing with Ingress.
+
+            ```diagram
+             your host: curl http://<any node IP>:30080
+                             │
+                 ┌───────────┴───────────┬───────────────────────┐
+                 ▼                       ▼                       ▼
+             ┌ control-plane ┐   ┌ worker ───────┐   ┌ worker2 ──────┐
+             │ :30080        │   │ :30080        │   │ :30080        │
+             └───────┬───────┘   └───────┬───────┘   └───────┬───────┘
+                     └──── kube-proxy ───┴─▶ web-nodeport ◀──┘
+                                                 │
+                                                 ▼
+                                         a Ready web Pod
+            ```
 
             Fill in `nodeport.yaml` in your workspace and apply it:
 

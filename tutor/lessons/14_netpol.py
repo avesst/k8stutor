@@ -207,6 +207,15 @@ LESSON = Lesson(
             The tutor set up this namespace: a `web` Deployment with a Service, and two
             busybox Pods, `frontend` and `intruder`. In a second namespace, `{OTHER}`,
             there are two more Pods: `monitor` and another `intruder`.
+
+            ```diagram
+            ┌─ namespace netpol ───────────┐  ┌─ netpol-monitoring ─┐
+            │ frontend ──┐                 │  │                     │
+            │            ├──▶ Service web  │◀─┼── monitor           │
+            │ intruder ──┘    ▶ web Pods   │◀─┼── intruder          │
+            └──────────────────────────────┘  └─────────────────────┘
+             No policy yet: every arrow is allowed.
+            ```
             """,
         ),
         Quiz(
@@ -260,6 +269,15 @@ kubectl apply -f deny.yaml
             kubectl apply -f allow-frontend.yaml
             kubectl exec frontend -- wget -qO- -T 2 http://web
             kubectl exec intruder -- wget -qO- -T 2 http://web
+            ```
+
+            ```diagram
+            policies that select the web Pods:
+              default-deny-ingress  all Pods: allow nothing in
+              allow-frontend        role=frontend on TCP 80
+
+            frontend (role=frontend) ──TCP 80──▶ ✔ web (app=web)
+            intruder (no role)       ──────────▶ ✖ dropped
             ```
 
             Find the labels with `kubectl get pods --show-labels`. The two policies now
