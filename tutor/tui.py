@@ -116,6 +116,7 @@ class Dashboard(Screen):
         ol = self.query_one("#outline", OptionList)
         ol.clear_options()
         current = None
+        index: dict[str, int] = {}
         by_number = {l.number: l for l in c.lessons}
         for title, numbers in SECTIONS:
             ol.add_option(Option(Text(f"\n{title.upper()}", style="bold cyan"), disabled=True))
@@ -124,15 +125,17 @@ class Dashboard(Screen):
                 if not l:
                     continue
                 d, t = c.lesson_progress(l)
-                if l.id == c.lesson.id:
-                    mark, style = "▶", "bold"
-                elif d == t:
-                    mark, style = "✔", ""
+                is_current = l.id == c.lesson.id
+                # Completion wins over "current": a finished lesson always shows its check mark.
+                if d == t:
+                    mark, base = "✔", "green"
+                elif is_current:
+                    mark, base = "▶", "cyan"
                 else:
-                    mark, style = " ", ""
-                line = Text(f" {mark} ", style="green" if mark == "✔" else "cyan", no_wrap=True, overflow="ellipsis")
+                    mark, base = " ", ""
+                line = Text(f" {mark} ", style=base, no_wrap=True, overflow="ellipsis")
                 title = l.title if len(l.title) <= 40 else l.title[:39] + "…"
-                line.append(f"{l.number:>2}  {title:<40}", style=style)
+                line.append(f"{l.number:>2}  {title:<40}", style="bold" if is_current else "")
                 line.append_text(bar(d, t, 12))
                 line.append(f" {d:>2}/{t:<2}", style="dim")
                 room = self.app.size.width - 8
@@ -140,8 +143,15 @@ class Dashboard(Screen):
                     line.append(f"  {l.summary}", style="dim")
                 line.truncate(max(20, room), overflow="ellipsis")
                 ol.add_option(Option(line, id=l.id))
-                if l.id == c.lesson.id:
+                index[l.id] = ol.option_count - 1
+                if is_current:
                     current = ol.option_count - 1
+        # Select where the learner continues: the current lesson, or the next unfinished
+        # one once the current lesson is complete.
+        if c.lesson_complete(c.lesson):
+            nxt = next((l for l in c.lessons if l.number > c.lesson.number and not c.lesson_complete(l)), None)
+            if nxt:
+                current = index.get(nxt.id, current)
         if current is not None:
             ol.highlighted = current
         ol.focus()
