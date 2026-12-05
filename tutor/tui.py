@@ -19,7 +19,7 @@ from textual.screen import ModalScreen, Screen
 from textual.widgets import Footer, Input, Label, Markdown, OptionList, RichLog, Static
 from textual.widgets.option_list import Option
 
-from . import complete, live
+from . import complete, concepts, live
 from .course import SECTIONS, Course, Outcome
 from .kube import CLUSTER, KUBECONFIG, Kube, KubeError, cluster_exists, env
 from .lesson import Lesson, Page, Quiz, Task
@@ -71,6 +71,45 @@ class Confirm(ModalScreen[bool]):
         self.dismiss(value)
 
 
+# ---------------------------------------------------------------- concept map
+
+
+class MapScreen(Screen):
+    BINDINGS = [
+        Binding("escape", "app.pop_screen", "Back"),
+        Binding("m", "app.pop_screen", "Back"),
+        Binding("q", "app.pop_screen", "Back", show=False),
+    ]
+
+    def compose(self) -> ComposeResult:
+        with VerticalScroll(id="map-scroll"):
+            yield Static(id="map")
+            yield Markdown(id="map-legend")
+            yield Static(id="map-lesson")
+        yield Footer()
+
+    def on_mount(self):
+        c: Course = self.app.course
+        state = {}
+        for l in c.lessons:
+            state[l.id] = "done" if c.lesson_complete(l) else "todo"
+        state[c.lesson.id] = "current"
+        self.query_one("#map", Static).update(concepts.render(state))
+        self.query_one("#map-legend", Markdown).update(concepts.LINKS)
+        key = Text("\n ")
+        key.append(" learned ", style="bold green")
+        key.append("  ")
+        key.append(f" in lesson {c.lesson.number} ", style="bold black on cyan")
+        key.append("  ")
+        key.append(" coming later ", style="grey89")
+        mine = concepts.concepts_in(c.lesson.id)
+        if mine:
+            key.append(f"\n\n New in lesson {c.lesson.number} ({c.lesson.title}): ", style="bold")
+            key.append(", ".join(mine), style="cyan")
+        self.query_one("#map-lesson", Static).update(key)
+        self.query_one("#map-scroll").focus()
+
+
 # ---------------------------------------------------------------- dashboard
 
 
@@ -78,6 +117,7 @@ class Dashboard(Screen):
     BINDINGS = [
         Binding("enter", "open", "Open lesson", show=True),
         Binding("r", "reset", "Reset lesson"),
+        Binding("m", "map", "Concept map"),
         Binding("u", "cluster_up", "Create cluster"),
         Binding("q", "app.quit", "Quit"),
     ]
@@ -192,6 +232,9 @@ class Dashboard(Screen):
         if lesson:
             self.app.open_lesson(lesson)
 
+    def action_map(self):
+        self.app.push_screen(MapScreen())
+
     def action_open(self):
         lesson = self._selected()
         if lesson:
@@ -246,6 +289,7 @@ class LessonScreen(Screen):
         Binding("s", "shell", "Shell"),
         Binding("v", "toggle_live", "Live"),
         Binding("o", "toggle_output", "Output"),
+        Binding("m", "map", "Map"),
         Binding("d", "dashboard", "Dashboard"),
         Binding("r", "reset", "Reset"),
         Binding("q", "quit", "Quit"),
@@ -511,6 +555,9 @@ class LessonScreen(Screen):
 
     def action_quit(self):
         self.app.exit()
+
+    def action_map(self):
+        self.app.push_screen(MapScreen())
 
     def action_dashboard(self):
         self.app.pop_screen()
@@ -787,6 +834,9 @@ class LessonScreen(Screen):
 CSS = """
 Screen { background: $background; }
 #dash-header { padding: 1 2 0 2; height: auto; }
+#map-scroll { padding: 1 2; }
+#map { width: auto; }
+#map-legend { margin: 1 0 0 0; max-width: 90; }
 #outline { height: 1fr; margin: 1 1 0 1; border: none; background: $background; }
 #outline > .option-list--option { padding: 0 1; }
 #dash-status { padding: 0 2; height: 1; }
