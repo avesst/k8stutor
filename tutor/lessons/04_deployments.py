@@ -1,0 +1,226 @@
+from tutor.kube import dig
+from tutor.lesson import Lesson, Page, Quiz, Task, container, fail, pods_for, require, require_deployment_ready
+
+ORIG = "k8slearn/original-pods"
+
+
+def check_create(k):
+    d = require(k, "deployment", "web")
+    image = container(d)["image"]
+    if not image.startswith("nginx:1.27"):
+        fail(f"Deployment `web` uses image `{image}`; it should use `nginx:1.27-alpine`.")
+    require_deployment_ready(k, "web", replicas=3)
+    return "Deployment `web` has 3 ready replicas."
+
+
+def owned_replicasets(k, name="web"):
+    return [
+        rs for rs in k.list("replicasets")
+        if any(o.get("kind") == "Deployment" and o.get("name") == name
+               for o in dig(rs, "metadata.ownerReferences", []))
+    ]
+
+
+def rs_names(k):
+    return [rs["metadata"]["name"] for rs in owned_replicasets(k) if dig(rs, "spec.replicas", 0) > 0]
+
+
+# Remember which Pods existed when the step began, so the check can tell a replacement apart.
+RECORD_PODS = f"""
+pods=$(kubectl get pods -l app=web -o jsonpath='{{.items[*].metadata.name}}' 2>/dev/null || true)
+kubectl annotate deployment web "{ORIG}=$pods" --overwrite >/dev/null 2>&1 || true
+"""
+
+
+def check_selfheal(k):
+    d = require(k, "deployment", "web")
+    orig = dig(d, "metadata.annotations", {}).get(ORIG)
+    if not orig:
+        fail("The tutor could not record the Pods at the start of this step. Type `reset` and redo the lesson.")
+    orig = set(orig.split())
+    current = {p["metadata"]["name"] for p in pods_for(k, "app=web")}
+    if current <= orig:
+        fail("All Pods are still the originals. Delete one of them: `kubectl delete pod <name>`.")
+    require_deployment_ready(k, "web", replicas=3)
+    new = ", ".join(sorted(current - orig))
+    return f"A replacement Pod appeared: {new}. The ReplicaSet noticed 2 != 3 and fixed it."
+
+
+def check_scale(k):
+    require_deployment_ready(k, "web", replicas=5)
+    return "Five replicas, all ready."
+
+
+LESSON = Lesson(
+    title="Deployments and ReplicaSets",
+    summary="keeping N copies running, whatever happens",
+    namespace="deployments",
+    steps=[
+        Page(
+            title="Controllers: the systemd of Kubernetes",
+            text="""
+            In lesson 2 a deleted Pod stayed dead. In practice you almost never create
+            Pods yourself. You create a **controller** object that creates Pods for you
+            and keeps them running.
+
+            Every controller runs the same loop, over and over:
+
+            ```
+            desired = what the object's spec asks for
+            actual  = what exists right now (found by label selector)
+            if actual != desired: create or delete things until they match
+            ```
+
+            For stateless applications the controller is a **Deployment**. It works
+            through a middle layer:
+
+            ```
+            Deployment  web          "3 replicas of nginx:1.27, and how to roll out updates"
+              └─ ReplicaSet web-6d4f9c   "exactly 3 Pods matching app=web,pod-template-hash=6d4f9c"
+                   ├─ Pod web-6d4f9c-abcde
+                   ├─ Pod web-6d4f9c-fghij
+                   └─ Pod web-6d4f9c-klmno
+            ```
+
+            The ReplicaSet keeps the count right. The Deployment manages ReplicaSets, one
+            per version of the Pod template, which is what makes rolling updates possible
+            (lesson 5).
+            """,
+        ),
+        Task(
+            title="Create a Deployment",
+            text="""
+            Create a Deployment named `web` with 3 replicas of `nginx:1.27-alpine`:
+
+            ```
+            kubectl create deployment web --image=nginx:1.27-alpine --replicas=3
+            kubectl get deployments,replicasets,pods
+            ```
+
+            `kubectl create deployment` labels the Pods `app=web` and uses that label as
+            the selector. To see the YAML it would generate, add
+            `--dry-run=client -o yaml`. That is a good way to learn the manifest format.
+            """,
+            check=check_create,
+            solution="""
+kubectl create deployment web --image=nginx:1.27-alpine --replicas=3
+kubectl rollout status deployment/web --timeout=120s
+""",
+            hints=[
+                "`kubectl create deployment web --image=nginx:1.27-alpine --replicas=3`",
+                "If replicas are not ready, `kubectl get pods` and `kubectl describe pod <name>` show why.",
+            ],
+        ),
+        Quiz(
+            title="Meet the ReplicaSet",
+            text="""
+            You did not create a ReplicaSet, but there is one:
+
+            ```
+            kubectl get replicasets
+            kubectl describe replicaset
+            ```
+
+            What is the ReplicaSet's name?
+            """,
+            answers=rs_names,
+            hints=["`kubectl get rs` (rs is the short name)."],
+            explain="""
+            The suffix is the **pod-template-hash**: a hash of the Pod template. Change the
+            template (for example the image) and you get a new hash, a new ReplicaSet,
+            and new Pods. Pod names add another random suffix on top.
+            """,
+        ),
+        Quiz(
+            title="Who owns a Pod?",
+            text="""
+            Objects created by a controller carry an **ownerReference** pointing to their
+            parent. That is how `kubectl delete deployment` cascades down to everything
+            below it, and how garbage collection works.
+
+            ```
+            kubectl get pods
+            kubectl get pod <one-pod-name> -o jsonpath='{.metadata.ownerReferences[0].kind}{"\\n"}'
+            ```
+
+            Which **kind** of object directly owns the Pods?
+            """,
+            answers=["ReplicaSet", "replicasets", "rs"],
+            hints=["Not the Deployment: look at `.metadata.ownerReferences` of a Pod."],
+            explain="""
+            And the ReplicaSet in turn is owned by the Deployment. You can see the whole
+            chain at once with `kubectl describe pod <name>` (the "Controlled By" line).
+            """,
+        ),
+        Task(
+            title="Self-healing",
+            text="""
+            Now repeat the experiment from lesson 2. In one window, watch the Pods. In
+            another window (or after Ctrl-C), delete one:
+
+            ```
+            kubectl get pods -w
+            kubectl delete pod <one-of-the-web-pods>
+            ```
+
+            The Pod goes, and within a second a new one with a different name appears. The
+            ReplicaSet saw 2 Pods where 3 were wanted. The same thing happens when a node
+            dies: the Pods on it are replaced on the remaining nodes.
+            """,
+            setup=RECORD_PODS,
+            check=check_selfheal,
+            solution="""
+kubectl delete pod "$(kubectl get pods -l app=web -o jsonpath='{.items[0].metadata.name}')"
+kubectl rollout status deployment/web --timeout=120s
+""",
+            hints=[
+                "Copy a Pod name from `kubectl get pods` and run `kubectl delete pod <name>`.",
+            ],
+        ),
+        Task(
+            title="Scaling",
+            text="""
+            Change the number of replicas to 5:
+
+            ```
+            kubectl scale deployment web --replicas=5
+            kubectl get pods -o wide
+            ```
+
+            Notice how the scheduler spreads the Pods across the worker nodes. Scaling
+            down picks Pods to remove (unready and younger Pods go first).
+
+            `kubectl scale` edits `spec.replicas` on the Deployment object. You could do
+            the same with `kubectl edit deployment web` or by changing a manifest and
+            running `kubectl apply`.
+            """,
+            check=check_scale,
+            solution="""
+kubectl scale deployment web --replicas=5
+kubectl rollout status deployment/web --timeout=120s
+""",
+            hints=["`kubectl scale deployment web --replicas=5`"],
+        ),
+        Quiz(
+            title="Who is in charge?",
+            text="""
+            Try to go behind the Deployment's back and scale its ReplicaSet directly:
+
+            ```
+            kubectl scale replicaset <rs-name> --replicas=1
+            kubectl get rs -w
+            ```
+
+            Wait a few seconds. How many replicas does the ReplicaSet have afterwards?
+            """,
+            answers=["5", "five"],
+            hints=["The Deployment controller reconciles its ReplicaSets too. Who wants how many?"],
+            explain="""
+            The Deployment still says 5, so the Deployment controller put the ReplicaSet
+            back to 5. Always change the **top-level** object. The same rule applies one
+            level up with GitOps: if Argo CD or Flux manages the Deployment, a manual
+            `kubectl scale` gets reverted to what is in git.
+            """,
+        ),
+    ],
+)

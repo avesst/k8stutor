@@ -1,0 +1,352 @@
+from tutor.kube import dig
+from tutor.lesson import (
+    Lesson, Page, Quiz, Task, container, fail, pod_ready, pod_state, pods_for,
+    require, require_deployment_ready,
+)
+
+
+def ready_endpoints(k, service: str) -> int:
+    n = 0
+    for s in k.list("endpointslices", selector=f"kubernetes.io/service-name={service}"):
+        for e in s.get("endpoints") or []:
+            if dig(e, "conditions.ready"):
+                n += 1
+    return n
+
+
+def check_web(k):
+    d = require(k, "deployment", "web")
+    probe = container(d).get("readinessProbe")
+    if not probe:
+        fail("The `web` container has no `readinessProbe`.")
+    get = probe.get("httpGet")
+    if not get:
+        fail("The readiness probe should use `httpGet`.")
+    if get.get("path") != "/":
+        fail(f"The readiness probe requests path `{get.get('path')}`; it should request `/`.")
+    if str(get.get("port")) != "80":
+        fail(f"The readiness probe uses port `{get.get('port')}`; nginx listens on `80`.")
+    require(k, "service", "web")
+    require_deployment_ready(k, "web", replicas=2)
+    n = ready_endpoints(k, "web")
+    if n != 2:
+        fail(f"Service `web` has {n} ready endpoints; wait until it has 2.")
+    return "Both `web` Pods are Ready and listed as endpoints of Service `web`."
+
+
+def check_one_unready(k):
+    pods = pods_for(k, "app=web")
+    ready = [p for p in pods if pod_ready(p)]
+    if len(pods) != 2:
+        fail(f"Expected 2 `web` Pods, found {len(pods)}. Run `kubectl get pods`; reset the lesson if needed.")
+    if len(ready) == 2:
+        fail("Both `web` Pods are still Ready. Delete `index.html` in one of them, then wait ~10 seconds.")
+    if len(ready) == 0:
+        fail("Both `web` Pods are unready. Break only one of them (delete one Pod to get a fresh one).")
+    for p in pods:
+        if dig(p, "status.containerStatuses.0.restartCount", 0) > 0 and not pod_ready(p):
+            fail("The broken Pod restarted. That would be liveness, not readiness: did you change the probes?")
+    n = ready_endpoints(k, "web")
+    if n != 1:
+        fail(f"Service `web` still lists {n} ready endpoints; wait a few seconds and check again.")
+    return "One Pod is running but not Ready, and the Service stopped sending it traffic."
+
+
+def endpoint_count(k):
+    return [str(ready_endpoints(k, "web"))]
+
+
+def check_healed(k):
+    require_deployment_ready(k, "web", replicas=2)
+    n = ready_endpoints(k, "web")
+    if n != 2:
+        fail(f"Service `web` has {n} ready endpoints; it should have 2 again.")
+    return "Back to two Ready Pods behind the Service."
+
+
+def check_api(k):
+    d = require(k, "deployment", "api")
+    probe = container(d).get("livenessProbe")
+    if not probe:
+        fail("Keep a liveness probe on `api`; fix it rather than delete it.")
+    path = dig(probe, "httpGet.path")
+    if path == "/healthz":
+        fail("The liveness probe still requests `/healthz`, which nginx answers with 404.")
+    require_deployment_ready(k, "api")
+    for p in pods_for(k, dig(d, "spec.selector.matchLabels", {})):
+        restarts = dig(p, "status.containerStatuses.0.restartCount", 0)
+        if restarts:
+            fail(f"Pod `{p['metadata']['name']}` has restarted {restarts} times. Is it a new Pod with the fixed probe? {pod_state(p)}")
+    return "`api` is running, and its liveness probe passes."
+
+
+WEB_YAML = """
+# Fill in the readiness probe, then: kubectl apply -f web.yaml
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: web
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: web
+  template:
+    metadata:
+      labels:
+        app: web
+    spec:
+      containers:
+        - name: nginx
+          image: nginx:1.27-alpine
+          ports:
+            - containerPort: 80
+          livenessProbe:          # "is the process alive?" -> restart if not
+            tcpSocket:
+              port: 80
+            periodSeconds: 5
+          readinessProbe:         # "may it receive traffic?" -> remove from Service if not
+            httpGet:
+              path: TODO          # the URL path to request
+              port: TODO          # the port nginx listens on
+            periodSeconds: 3
+            failureThreshold: 2
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: web
+spec:
+  selector:
+    app: web
+  ports:
+    - port: 80
+"""
+
+API_SETUP = """
+kubectl apply -f - <<'EOF'
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: api
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: api
+  template:
+    metadata:
+      labels:
+        app: api
+    spec:
+      containers:
+        - name: nginx
+          image: nginx:1.27-alpine
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: 80
+            initialDelaySeconds: 2
+            periodSeconds: 3
+            failureThreshold: 2
+EOF
+"""
+
+LESSON = Lesson(
+    title="Health probes",
+    summary="liveness, readiness and startup checks",
+    namespace="probes",
+    files={"web.yaml": WEB_YAML},
+    steps=[
+        Page(
+            title="How Kubernetes knows an app is healthy",
+            text="""
+            By default the kubelet only knows whether the container's main process is
+            running. A web server can be running and still be useless: deadlocked, out
+            of database connections, or still loading a cache. **Probes** let the
+            kubelet ask the application itself. They are like a monitoring check
+            (Nagios, a load balancer health check), but attached to the container.
+
+            - **livenessProbe**: "is it alive?" If it fails `failureThreshold` times in a
+              row, the kubelet **kills and restarts** the container. Compare it to
+              systemd's `WatchdogSec=`.
+            - **readinessProbe**: "may it receive traffic?" If it fails, the Pod stays
+              running but is **removed from Service endpoints** (lesson 6) until it
+              passes again. Nothing is restarted.
+            - **startupProbe**: "has it finished starting?" Liveness and readiness are
+              paused until it passes once. Use it for slow starters, so that liveness
+              does not kill them during boot.
+
+            Each probe is an `httpGet` (2xx/3xx is success), a `tcpSocket` (the port
+            accepts connections), a `grpc` call, or an `exec` (a command whose exit
+            code is 0).
+            """,
+        ),
+        Task(
+            title="Add a readiness probe",
+            text="""
+            The workspace has `web.yaml`: a Deployment with 2 nginx replicas and a
+            Service in front of them. Its readiness probe is incomplete. Make it request
+            path `/` on port `80`, then apply:
+
+            ```
+            !${EDITOR:-vi} web.yaml
+            kubectl apply -f web.yaml
+            kubectl get pods -w
+            ```
+
+            The READY column shows `0/1` until the readiness probe passes, then `1/1`.
+            """,
+            check=check_web,
+            solution="""
+sed -i 's|path: TODO.*|path: /|; s|port: TODO.*|port: 80|' web.yaml
+kubectl apply -f web.yaml
+kubectl rollout status deployment/web --timeout=90s
+""",
+            hints=[
+                "Set `path: /` and `port: 80` under `readinessProbe.httpGet`. Keep the indentation.",
+                "`kubectl describe pod <name>` shows probe failures under Events.",
+            ],
+        ),
+        Task(
+            title="Make one Pod unready",
+            text="""
+            Simulate a broken application: delete nginx's start page in **one** of the
+            Pods. Its readiness probe (`GET /`) then gets a 403 instead of a 200.
+
+            ```
+            kubectl get pods -l app=web
+            kubectl exec <one-pod-name> -- rm /usr/share/nginx/html/index.html
+            kubectl get pods -l app=web -w
+            ```
+
+            After a few seconds, READY for that Pod drops to `0/1`, but STATUS stays
+            `Running` and RESTARTS stays 0. Now look at the Service's endpoints:
+
+            ```
+            kubectl get endpointslices -l kubernetes.io/service-name=web
+            ```
+            """,
+            check=check_one_unready,
+            solution="""
+pod=$(kubectl get pods -l app=web -o jsonpath='{.items[0].metadata.name}')
+kubectl exec "$pod" -- rm /usr/share/nginx/html/index.html
+""",
+            hints=[
+                "Copy one Pod name from `kubectl get pods -l app=web`, then `kubectl exec <name> -- rm /usr/share/nginx/html/index.html`.",
+            ],
+        ),
+        Quiz(
+            title="Who gets traffic?",
+            text="""
+            How many **ready** endpoints does Service `web` have now?
+
+            ```
+            kubectl describe service web
+            kubectl get endpointslices -l kubernetes.io/service-name=web -o yaml
+            ```
+            """,
+            answers=endpoint_count,
+            hints=["`kubectl describe service web` lists ready addresses under `Endpoints:`."],
+            explain="""
+            This is the point of readiness: the Service only load-balances to Pods that
+            say they are ready. During a rolling update (lesson 5), it keeps traffic
+            away from new Pods until they can serve it.
+
+            Note that readiness never **fixes** anything. The broken Pod would stay
+            unready forever.
+            """,
+        ),
+        Task(
+            title="Replace the broken Pod",
+            text="""
+            Delete the unready Pod. The Deployment's ReplicaSet notices that one replica
+            is missing and creates a fresh Pod from the template:
+
+            ```
+            kubectl delete pod <unready-pod-name>
+            kubectl get pods -l app=web -w
+            ```
+            """,
+            check=check_healed,
+            solution="""
+for p in $(kubectl get pods -l app=web -o name); do
+  ready=$(kubectl get "$p" -o jsonpath='{.status.conditions[?(@.type=="Ready")].status}')
+  [ "$ready" = "True" ] || kubectl delete "$p" --wait=false
+done
+kubectl rollout status deployment/web --timeout=90s
+sleep 5
+""",
+            hints=["The unready Pod shows `0/1` in `kubectl get pods`. Delete that one."],
+        ),
+        Quiz(
+            title="A liveness probe gone wrong",
+            text="""
+            A Deployment named `api` just appeared. Its liveness probe is wrong, so the
+            kubelet keeps killing a perfectly good nginx. Watch the RESTARTS column grow:
+
+            ```
+            kubectl get pods -l app=api -w
+            kubectl describe pod -l app=api
+            ```
+
+            Read the Events at the bottom of `describe`. Which HTTP status code does the
+            liveness probe get back?
+            """,
+            setup=API_SETUP,
+            answers=["404"],
+            hints=["Look for an event like `Liveness probe failed: HTTP probe failed with statuscode: ...`."],
+            explain="""
+            The probe asks for `/healthz`, which nginx does not serve. After 2 failures
+            the kubelet restarts the container, and after a few restarts the Pod enters
+            `CrashLoopBackOff`: the kubelet waits longer and longer (up to 5 minutes)
+            between restarts. Remember this pattern for lesson 16.
+            """,
+        ),
+        Task(
+            title="Fix the liveness probe",
+            text="""
+            Change the liveness probe of Deployment `api` so that it requests `/`
+            instead of `/healthz`. Some ways to do it:
+
+            ```
+            kubectl edit deployment api
+            kubectl patch deployment api --type=json -p '[{"op":"replace","path":"/spec/template/spec/containers/0/livenessProbe/httpGet/path","value":"/"}]'
+            ```
+
+            Changing the Pod template makes the Deployment roll out a new Pod. The new
+            Pod should keep RESTARTS at 0.
+            """,
+            check=check_api,
+            solution="""
+kubectl patch deployment api --type=json -p '[{"op":"replace","path":"/spec/template/spec/containers/0/livenessProbe/httpGet/path","value":"/"}]'
+kubectl rollout status deployment/api --timeout=90s
+""",
+            hints=[
+                "`kubectl edit deployment api` opens the live object in your editor. Find `path: /healthz` and change it to `path: /`.",
+                "Old Pods keep their restart count. Wait until the new Pod has replaced them.",
+            ],
+        ),
+        Page(
+            title="Choosing probes",
+            text="""
+            Some rules of thumb:
+
+            - Always add a **readiness** probe to anything behind a Service.
+            - Be careful with **liveness**. Probe something cheap that only fails when a
+              restart would actually help. A liveness check that calls the database
+              restarts every Pod at once when the database has a hiccup.
+            - For slow starters (a JVM, a large cache warm-up), add a **startupProbe**
+              with a generous `failureThreshold × periodSeconds`, instead of a huge
+              `initialDelaySeconds` on the liveness probe.
+
+            ```
+            startupProbe:
+              httpGet: {path: /, port: 80}
+              periodSeconds: 5
+              failureThreshold: 30     # up to 150 s to start
+            ```
+            """,
+        ),
+    ],
+)

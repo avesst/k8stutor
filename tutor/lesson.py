@@ -1,0 +1,208 @@
+"""Lesson model and helpers that lesson files use to write their checks.
+
+A lesson is a list of steps. There are three kinds of step:
+
+- Page: text only; the learner reads it and moves on.
+- Task: the learner changes the cluster; `check(kube)` inspects it.
+- Quiz: the learner finds a fact (usually with kubectl) and types it in.
+
+A Task check raises Fail("what is wrong and how to fix it") on the first problem
+it finds, and returns None or a short success message when everything is right.
+"""
+
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass, field
+from typing import Callable
+
+from .kube import Kube, dig
+
+
+class Fail(Exception):
+    pass
+
+
+def fail(msg: str):
+    raise Fail(msg)
+
+
+@dataclass
+class Page:
+    title: str
+    text: str
+    setup: str = ""
+
+
+@dataclass
+class Task:
+    title: str
+    text: str
+    check: Callable[[Kube], str | None]
+    solution: str
+    hints: list[str] = field(default_factory=list)
+    setup: str = ""
+    # How long the selftest waits for the check to pass after running the solution.
+    timeout: int = 120
+
+
+@dataclass
+class Quiz:
+    title: str
+    text: str
+    # Accepted answers, or a function computing them from the live cluster.
+    answers: list[str] | Callable[[Kube], list[str]]
+    explain: str = ""
+    hints: list[str] = field(default_factory=list)
+    setup: str = ""
+
+    def accepted(self, kube: Kube) -> list[str]:
+        a = self.answers(kube) if callable(self.answers) else self.answers
+        return [x for x in a if x]
+
+    def is_correct(self, given: str, kube: Kube) -> bool:
+        return normalize(given) in {normalize(a) for a in self.accepted(kube)}
+
+
+Step = Page | Task | Quiz
+
+
+@dataclass
+class Lesson:
+    title: str
+    summary: str
+    steps: list[Step]
+    # Namespace the lesson works in; it becomes kubectl's default while the lesson is active.
+    namespace: str | None = None
+    # Starter files written to workspace/<lesson id>/ (not overwritten unless the lesson is reset).
+    files: dict[str, str] = field(default_factory=dict)
+    # Shell run when the lesson starts (after the namespace exists) and when it is reset/left.
+    setup: str = ""
+    cleanup: str = ""
+    id: str = ""
+    number: int = 0
+
+
+def normalize(s: str) -> str:
+    s = s.strip().strip("'\"`").strip().lower()
+    return re.sub(r"\s+", " ", s)
+
+
+# ---------------------------------------------------------------- check helpers
+
+
+def require(kube: Kube, kind: str, name: str, ns="__default__", what: str | None = None) -> dict:
+    """Fetch an object or fail with a message saying it is missing."""
+    obj = kube.get(kind, name) if ns == "__default__" else kube.get(kind, name, ns=ns)
+    if obj is None:
+        where = kube.ns if ns == "__default__" else ns
+        loc = f" in namespace `{where}`" if where else ""
+        fail(f"No {what or kind} named `{name}` found{loc}.")
+    return obj
+
+
+def containers(obj: dict) -> list[dict]:
+    """Container specs of a Pod or of anything with a pod template (Deployment, Job, ...)."""
+    spec = obj.get("spec", {})
+    if obj.get("kind") == "CronJob":
+        spec = dig(spec, "jobTemplate.spec", {})
+    if "template" in spec:
+        spec = spec["template"].get("spec", {})
+    return spec.get("containers", [])
+
+
+def pod_spec(obj: dict) -> dict:
+    spec = obj.get("spec", {})
+    if obj.get("kind") == "CronJob":
+        spec = dig(spec, "jobTemplate.spec", {})
+    if "template" in spec:
+        return spec["template"].get("spec", {})
+    return spec
+
+
+def container(obj: dict, name: str | None = None) -> dict:
+    cs = containers(obj)
+    if not cs:
+        fail(f"`{obj['metadata']['name']}` has no containers.")
+    if name is None:
+        return cs[0]
+    for c in cs:
+        if c.get("name") == name:
+            return c
+    fail(f"`{obj['metadata']['name']}` has no container named `{name}` (found: {', '.join(c['name'] for c in cs)}).")
+
+
+def pod_ready(pod: dict) -> bool:
+    conds = dig(pod, "status.conditions", [])
+    return any(c["type"] == "Ready" and c["status"] == "True" for c in conds)
+
+
+def pod_state(pod: dict) -> str:
+    """Human summary of why a pod is (not) running, similar to the STATUS column of kubectl get pods."""
+    name = pod["metadata"]["name"]
+    if pod["metadata"].get("deletionTimestamp"):
+        return f"Pod `{name}` is terminating."
+    phase = dig(pod, "status.phase", "Unknown")
+    for cs in dig(pod, "status.containerStatuses", []) + dig(pod, "status.initContainerStatuses", []):
+        waiting = dig(cs, "state.waiting")
+        if waiting:
+            reason = waiting.get("reason", "Waiting")
+            msg = waiting.get("message", "")
+            return f"Pod `{name}`: container `{cs['name']}` is waiting ({reason}){': ' + msg[:160] if msg else ''}."
+        term = dig(cs, "state.terminated")
+        if term and phase not in ("Succeeded",):
+            return f"Pod `{name}`: container `{cs['name']}` terminated ({term.get('reason')}, exit code {term.get('exitCode')})."
+    if phase == "Pending":
+        for c in dig(pod, "status.conditions", []):
+            if c["type"] == "PodScheduled" and c["status"] == "False":
+                return f"Pod `{name}` is Pending and not scheduled: {c.get('message', '')}"
+        return f"Pod `{name}` is Pending (still starting; wait a few seconds)."
+    if phase == "Running" and not pod_ready(pod):
+        return f"Pod `{name}` is Running but not Ready yet."
+    return f"Pod `{name}` is {phase}."
+
+
+def require_pod_ready(kube: Kube, name: str) -> dict:
+    pod = require(kube, "pod", name)
+    if not pod_ready(pod):
+        fail(pod_state(pod))
+    return pod
+
+
+def pods_for(kube: Kube, selector: dict | str) -> list[dict]:
+    """Pods matching a label selector given as a dict (matchLabels) or a string."""
+    if isinstance(selector, dict):
+        selector = ",".join(f"{k}={v}" for k, v in selector.items())
+    return [p for p in kube.list("pods", selector=selector) if not p["metadata"].get("deletionTimestamp")]
+
+
+def require_deployment_ready(kube: Kube, name: str, replicas: int | None = None) -> dict:
+    d = require(kube, "deployment", name)
+    want = dig(d, "spec.replicas", 1)
+    if replicas is not None and want != replicas:
+        fail(f"Deployment `{name}` asks for {want} replicas; it should ask for {replicas}.")
+    ready = dig(d, "status.readyReplicas", 0)
+    updated = dig(d, "status.updatedReplicas", 0)
+    total = dig(d, "status.replicas", 0)
+    if ready < want or updated < want or total > want:
+        detail = ""
+        pods = pods_for(kube, dig(d, "spec.selector.matchLabels", {}))
+        bad = [p for p in pods if not pod_ready(p)]
+        if bad:
+            detail = " " + pod_state(bad[0])
+        fail(f"Deployment `{name}` has {ready}/{want} replicas ready ({updated} up to date).{detail}")
+    return d
+
+
+def labels(obj: dict) -> dict:
+    return obj.get("metadata", {}).get("labels") or {}
+
+
+def expect_label(obj: dict, key: str, value: str):
+    got = labels(obj).get(key)
+    kind = obj.get("kind", "object")
+    name = obj["metadata"]["name"]
+    if got is None:
+        fail(f"{kind} `{name}` has no label `{key}` (want `{key}={value}`).")
+    if got != value:
+        fail(f"{kind} `{name}` has label `{key}={got}`; want `{key}={value}`.")

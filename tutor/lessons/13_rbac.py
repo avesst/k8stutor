@@ -1,0 +1,348 @@
+import json
+
+from tutor.lesson import Lesson, Page, Quiz, Task, fail, require, require_pod_ready, pod_spec
+
+NS = "rbac"
+SA = f"system:serviceaccount:{NS}:viewer"
+READ_VERBS = {"get", "list", "watch"}
+
+
+def whoami(k):
+    r = k.kubectl("auth", "whoami", "-o", "json")
+    if r.returncode != 0:
+        return []
+    return [json.loads(r.stdout)["status"]["userInfo"]["username"]]
+
+
+def check_sa(k):
+    require(k, "serviceaccount", "viewer", what="ServiceAccount")
+    return "ServiceAccount `viewer` exists. It can authenticate, but it may not do anything yet."
+
+
+def check_role(k):
+    role = require(k, "role", "pod-reader", what="Role")
+    rules = role.get("rules") or []
+    pod_rules = [r for r in rules if "pods" in r.get("resources", []) and "" in r.get("apiGroups", [""])]
+    if not pod_rules:
+        fail("Role `pod-reader` has no rule for `pods` in the core API group (`apiGroups: [\"\"]`).")
+    verbs = {v for r in pod_rules for v in r.get("verbs", [])}
+    if "*" in verbs or verbs - READ_VERBS:
+        fail(f"Role `pod-reader` allows {sorted(verbs)} on pods. Read-only means only get, list and watch.")
+    if verbs != READ_VERBS:
+        fail(f"Role `pod-reader` allows {sorted(verbs)} on pods; it should allow get, list and watch.")
+    others = [r for r in rules if r not in pod_rules]
+    if others:
+        fail("Role `pod-reader` has extra rules besides the one for pods. Keep it to pods only.")
+    return "Role `pod-reader` allows reading pods, and nothing else."
+
+
+def check_binding(k):
+    rb = require(k, "rolebinding", "viewer-pod-reader", what="RoleBinding")
+    ref = rb.get("roleRef", {})
+    if ref.get("kind") != "Role" or ref.get("name") != "pod-reader":
+        fail(f"RoleBinding `viewer-pod-reader` points at {ref.get('kind')} `{ref.get('name')}`; it should point at Role `pod-reader`.")
+    subjects = rb.get("subjects") or []
+    if not any(s.get("kind") == "ServiceAccount" and s.get("name") == "viewer" and s.get("namespace", NS) == NS for s in subjects):
+        fail(f"RoleBinding `viewer-pod-reader` does not list ServiceAccount `viewer` (namespace `{NS}`) as a subject.")
+    if not k.can_i("list", "pods", SA):
+        fail("The API server still says `viewer` cannot list pods. Check the binding's subject and namespace.")
+    if k.can_i("delete", "pods", SA):
+        fail("`viewer` can delete pods. That is more than read-only; check the Role's verbs.")
+    return "`viewer` can now list pods in `rbac`, and still cannot delete them."
+
+
+def check_client(k):
+    pod = require(k, "pod", "client")
+    sa = pod_spec(pod).get("serviceAccountName", "default")
+    if sa != "viewer":
+        fail(f"Pod `client` runs as ServiceAccount `{sa}`; set `serviceAccountName: viewer`. "
+             "A Pod's ServiceAccount cannot be changed after creation: delete the Pod and apply again.")
+    require_pod_ready(k, "client")
+    rc, out = k.exec("client", "sh", "-c", API_CALL.format(path=f"/api/v1/namespaces/{NS}/pods"))
+    if rc != 0 or '"kind": "PodList"' not in out and '"kind":"PodList"' not in out:
+        fail(f"Pod `client` could not list pods through the API: {out[-200:]}")
+    return "Pod `client` lists pods through the API with its own token."
+
+
+def check_nodes(k):
+    cr = require(k, "clusterrole", "k8slearn-node-reader", ns=None, what="ClusterRole")
+    verbs = {v for r in cr.get("rules") or [] if "nodes" in r.get("resources", []) for v in r.get("verbs", [])}
+    if not verbs:
+        fail("ClusterRole `k8slearn-node-reader` has no rule for `nodes`.")
+    if "*" in verbs or verbs - READ_VERBS:
+        fail(f"ClusterRole `k8slearn-node-reader` allows {sorted(verbs)} on nodes; keep it to get, list and watch.")
+    require(k, "clusterrolebinding", "k8slearn-viewer-nodes", ns=None, what="ClusterRoleBinding")
+    if not k.can_i("list", "nodes", SA, ns=None):
+        fail("`viewer` still cannot list nodes. Does the ClusterRoleBinding name ServiceAccount `rbac/viewer`?")
+    return "`viewer` can list nodes cluster-wide."
+
+
+# Runs inside the client Pod: call the API with the Pod's mounted ServiceAccount token.
+API_CALL = (
+    'D=/var/run/secrets/kubernetes.io/serviceaccount; '
+    'wget -qO- -T 5 --no-check-certificate --header "Authorization: Bearer $(cat $D/token)" '
+    'https://kubernetes.default.svc{path}'
+)
+
+ROLE_YAML = """
+# A Role: a set of permissions inside one namespace.
+# Fill in the TODOs, then: kubectl apply -f role.yaml
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: pod-reader
+rules:
+  - apiGroups: [""]          # "" is the core group (pods, services, configmaps...)
+    resources: [TODO]        # which resource type?
+    verbs: [TODO]            # read-only: three verbs
+"""
+
+CLIENT_YAML = """
+# A Pod that runs with the identity of a ServiceAccount.
+# Fill in the TODO, then: kubectl apply -f client.yaml
+apiVersion: v1
+kind: Pod
+metadata:
+  name: client
+spec:
+  serviceAccountName: TODO
+  containers:
+    - name: client
+      image: busybox:1.37
+      command: ["sleep", "infinity"]
+"""
+
+LESSON = Lesson(
+    title="ServiceAccounts and RBAC",
+    summary="who may do what in the API",
+    namespace=NS,
+    files={"role.yaml": ROLE_YAML, "client.yaml": CLIENT_YAML},
+    cleanup="""
+kubectl delete clusterrolebinding k8slearn-viewer-nodes --ignore-not-found
+kubectl delete clusterrole k8slearn-node-reader --ignore-not-found
+""",
+    steps=[
+        Page(
+            title="Authentication and authorization",
+            text="""
+            Every API request goes through two gates, like logging in to a Linux box and
+            then hitting file permissions or sudoers:
+
+            - **Authentication**: who are you? Kubernetes has **no User objects**.
+              Human users are names asserted by a client certificate or an OIDC token,
+              much like an LDAP account the box itself does not store.
+            - **Authorization**: may you do this? Usually **RBAC** (role-based access
+              control) decides.
+
+            Programs running in Pods get an identity too: a **ServiceAccount**. That is
+            a real API object in a namespace. Its token is mounted into every Pod at
+            `/var/run/secrets/kubernetes.io/serviceaccount/`, and
+            `system:serviceaccount:<namespace>:<name>` is its user name.
+
+            RBAC has four object types:
+
+            - **Role**: a list of rules (verbs on resources) valid in one namespace.
+            - **RoleBinding**: grants a Role to subjects (users, groups,
+              ServiceAccounts) in that namespace.
+            - **ClusterRole** and **ClusterRoleBinding**: the same, cluster-wide, and
+              for cluster-scoped things such as nodes.
+
+            RBAC only adds permissions: everything is denied until a binding allows
+            it, and there are no "deny" rules. Think of a sudoers file that only has
+            `ALLOW` lines.
+            """,
+        ),
+        Quiz(
+            title="Who are you?",
+            text="""
+            Ask the API server who it thinks you are:
+
+            ```
+            kubectl auth whoami
+            ```
+
+            What is your user name?
+            """,
+            answers=whoami,
+            hints=["Look at the `Username` row."],
+            explain="""
+            You are in the group `system:masters` (or a group bound to `cluster-admin`),
+            which may do anything. That is the cluster's root, which is why the tutor
+            gives you a throwaway cluster. kind generated a client certificate for you;
+            see the `users:` section of the kubeconfig (`kubectl config view`).
+            """,
+        ),
+        Task(
+            title="Create a ServiceAccount",
+            text="""
+            Create a ServiceAccount called `viewer` in this lesson's namespace:
+
+            ```
+            kubectl create serviceaccount viewer
+            kubectl get serviceaccounts
+            ```
+
+            Every namespace also has a `default` ServiceAccount. Pods that do not name
+            one run as `default`.
+            """,
+            check=check_sa,
+            solution="kubectl create serviceaccount viewer",
+            hints=["`kubectl create serviceaccount viewer`"],
+        ),
+        Quiz(
+            title="Ask before you try",
+            text="""
+            As an admin you can **impersonate** any identity with `--as`, which makes
+            testing permissions easy, much like `sudo -l -U someone`:
+
+            ```
+            kubectl auth can-i list pods --as=system:serviceaccount:rbac:viewer
+            ```
+
+            What does it answer?
+            """,
+            answers=["no"],
+            hints=["Run the command; the answer is one word."],
+            explain="""
+            A fresh ServiceAccount can authenticate, but nothing grants it any
+            permission yet. `kubectl auth can-i --list --as=...` shows everything an
+            identity may do.
+            """,
+        ),
+        Task(
+            title="Write a Role",
+            text="""
+            Fill in `role.yaml` so that the Role `pod-reader` allows **read-only**
+            access to pods: the verbs `get`, `list` and `watch`. Then apply it:
+
+            ```
+            !${EDITOR:-vi} role.yaml
+            kubectl apply -f role.yaml
+            kubectl describe role pod-reader
+            ```
+
+            Verbs map to HTTP methods: get/list/watch are GET; create is POST;
+            update and patch are PUT and PATCH; delete is DELETE.
+            """,
+            check=check_role,
+            solution="""
+sed -i 's/resources: \\[TODO\\]/resources: ["pods"]/; s/verbs: \\[TODO\\]/verbs: ["get", "list", "watch"]/' role.yaml
+kubectl apply -f role.yaml
+""",
+            hints=[
+                "The resource name is plural and lower case: `pods`.",
+                "`resources: [\"pods\"]` and `verbs: [\"get\", \"list\", \"watch\"]`",
+            ],
+        ),
+        Task(
+            title="Bind it",
+            text="""
+            A Role on its own does nothing. Grant it to the ServiceAccount with a
+            RoleBinding called `viewer-pod-reader`:
+
+            ```
+            kubectl create rolebinding viewer-pod-reader --role=pod-reader --serviceaccount=rbac:viewer
+            kubectl auth can-i list pods --as=system:serviceaccount:rbac:viewer
+            kubectl auth can-i delete pods --as=system:serviceaccount:rbac:viewer
+            ```
+
+            Look at what the binding contains with `kubectl get rolebinding
+            viewer-pod-reader -o yaml`: a `roleRef` (what is granted) and `subjects`
+            (to whom).
+            """,
+            check=check_binding,
+            solution="kubectl create rolebinding viewer-pod-reader --role=pod-reader --serviceaccount=rbac:viewer",
+            hints=[
+                "`--serviceaccount` takes `namespace:name`.",
+                "`kubectl create rolebinding viewer-pod-reader --role=pod-reader --serviceaccount=rbac:viewer`",
+            ],
+        ),
+        Task(
+            title="Use the identity from a Pod",
+            text="""
+            Now run a Pod as `viewer`: set `serviceAccountName` in `client.yaml` and
+            apply it. Then call the API from inside the Pod, with no kubectl, only the
+            mounted token and `wget`:
+
+            ```
+            kubectl apply -f client.yaml
+            kubectl exec client -- ls /var/run/secrets/kubernetes.io/serviceaccount
+            kubectl exec client -- sh -c 'wget -qO- --no-check-certificate --header "Authorization: Bearer $(cat /var/run/secrets/kubernetes.io/serviceaccount/token)" https://kubernetes.default.svc/api/v1/namespaces/rbac/pods'
+            ```
+
+            The JSON that comes back is the same data `kubectl get pods -o json`
+            shows. (`--no-check-certificate` keeps the example short. A real client
+            verifies the server with `ca.crt` from the same directory.)
+            """,
+            check=check_client,
+            solution="""
+sed -i 's/serviceAccountName: TODO/serviceAccountName: viewer/' client.yaml
+kubectl apply -f client.yaml
+kubectl wait --for=condition=Ready pod/client --timeout=90s
+""",
+            hints=[
+                "`serviceAccountName: viewer`",
+                "If the Pod already exists with the wrong account, `kubectl delete pod client` and apply again. That field cannot be changed in place.",
+            ],
+        ),
+        Quiz(
+            title="Namespaces are a boundary",
+            text="""
+            Try the same call from the `client` Pod against another namespace:
+
+            ```
+            kubectl exec client -- sh -c 'wget -qO- --no-check-certificate --header "Authorization: Bearer $(cat /var/run/secrets/kubernetes.io/serviceaccount/token)" https://kubernetes.default.svc/api/v1/namespaces/kube-system/pods'
+            ```
+
+            Which HTTP status code does the API server return?
+            """,
+            answers=["403", "403 forbidden", "forbidden"],
+            hints=["wget prints `server returned error: HTTP/1.1 ...`."],
+            explain="""
+            403 Forbidden: the token is valid (authentication passed), but the Role was
+            only bound in `rbac`. A 401 would have meant "who are you?".
+            """,
+        ),
+        Task(
+            title="Cluster-wide: read nodes",
+            text="""
+            Nodes are not in any namespace, so a Role cannot cover them. Use a
+            ClusterRole and a ClusterRoleBinding:
+
+            ```
+            kubectl create clusterrole k8slearn-node-reader --verb=get,list,watch --resource=nodes
+            kubectl create clusterrolebinding k8slearn-viewer-nodes --clusterrole=k8slearn-node-reader --serviceaccount=rbac:viewer
+            kubectl auth can-i list nodes --as=system:serviceaccount:rbac:viewer
+            ```
+
+            One pattern to know: a **RoleBinding** may also refer to a **ClusterRole**.
+            That grants the ClusterRole's rules in one namespace only. Kubernetes ships
+            reusable ClusterRoles such as `view`, `edit` and `admin` for exactly this
+            purpose (`kubectl get clusterroles`). The tutor removes these two
+            cluster-wide objects when you leave or reset the lesson.
+            """,
+            check=check_nodes,
+            solution="""
+kubectl create clusterrole k8slearn-node-reader --verb=get,list,watch --resource=nodes
+kubectl create clusterrolebinding k8slearn-viewer-nodes --clusterrole=k8slearn-node-reader --serviceaccount=rbac:viewer
+""",
+            hints=[
+                "Run the two `kubectl create` commands from the text, with exactly those names.",
+            ],
+        ),
+        Page(
+            title="Habits worth having",
+            text="""
+            - Give each application its own ServiceAccount, and bind only what it needs.
+            - Prefer RoleBindings (one namespace) over ClusterRoleBindings.
+            - Most Pods never talk to the API. Set `automountServiceAccountToken: false`
+              so that a compromised container has no token to steal.
+            - Audit with `kubectl auth can-i --list --as=...`, and be wary of `*` in
+              verbs or resources, and of the verbs `escalate`, `bind` and
+              `impersonate`, which let a holder grant itself more.
+            - Being allowed to create Pods in a namespace effectively grants every
+              Secret and ServiceAccount in it, because the Pod can mount them.
+            """,
+        ),
+    ],
+)
