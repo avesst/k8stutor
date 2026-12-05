@@ -19,7 +19,7 @@ from textual.screen import ModalScreen, Screen
 from textual.widgets import Footer, Input, Label, Markdown, OptionList, RichLog, Static
 from textual.widgets.option_list import Option
 
-from . import complete, concepts, live
+from . import complete, concepts, links, live
 from .course import SECTIONS, Course, Outcome
 from .kube import CLUSTER, KUBECONFIG, Kube, KubeError, cluster_exists, env
 from .lesson import Lesson, Page, Quiz, Task
@@ -108,6 +108,76 @@ class MapScreen(Screen):
             key.append(", ".join(mine), style="cyan")
         self.query_one("#map-lesson", Static).update(key)
         self.query_one("#map-scroll").focus()
+
+
+# ---------------------------------------------------------------- links of a Pod
+
+
+class LinksScreen(Screen):
+    """Pick a Pod and see what owns it, what selects it and what it refers to."""
+
+    BINDINGS = [
+        Binding("escape", "app.pop_screen", "Back"),
+        Binding("l", "app.pop_screen", "Back"),
+        Binding("q", "app.pop_screen", "Back", show=False),
+    ]
+
+    def __init__(self, namespace: str):
+        super().__init__()
+        self.namespace = namespace
+        self.objs: links.Objects | None = None
+
+    def compose(self) -> ComposeResult:
+        yield Static(id="links-title")
+        with Horizontal(id="links-main"):
+            yield OptionList(id="links-pods")
+            with VerticalScroll(id="links-scroll"):
+                yield Static(id="links-chain")
+        yield Footer()
+
+    def on_mount(self):
+        self.query_one("#links-title", Static).update(Text.assemble(
+            ("Links of a Pod", "bold"), (f"  namespace {self.namespace} · ", "dim"),
+            ("━━▶ owns", links.OWNS), ("  ", ""), ("┄┄▶ selects", links.SELECTS), ("  ", ""),
+            ("──▶ refers to", links.REFERS), ("  · refreshes every 2s", "dim"),
+        ))
+        self.query_one("#links-pods", OptionList).focus()
+        self.refresh_links()
+        self.set_interval(2, self.refresh_links)
+
+    @work(exclusive=True, group="links")
+    async def refresh_links(self):
+        self.objs = await links.fetch(self.namespace)
+        ol = self.query_one("#links-pods", OptionList)
+        chain = self.query_one("#links-chain", Static)
+        if self.objs.error:
+            chain.update(Text(self.objs.error, style="red"))
+            return
+        pods = self.objs.pods()
+        names = [p["metadata"]["name"] for p in pods]
+        shown = [ol.get_option_at_index(i).id for i in range(ol.option_count)]
+        current = shown[ol.highlighted] if ol.highlighted is not None and shown else None
+        ol.clear_options()
+        for p in pods:
+            sym, style, _ = live.pod_status(p)
+            label = Text.assemble((f"{sym} ", style), p["metadata"]["name"], no_wrap=True, overflow="ellipsis")
+            ol.add_option(Option(label, id=p["metadata"]["name"]))
+        if not names:
+            chain.update(Text("No Pods in this namespace yet. Create some, and they appear here.", style="dim"))
+            return
+        ol.highlighted = names.index(current) if current in names else 0
+        self._show()
+
+    def _show(self):
+        ol = self.query_one("#links-pods", OptionList)
+        if self.objs is None or ol.highlighted is None or not ol.option_count:
+            return
+        pod = self.objs.get("Pod", ol.get_option_at_index(ol.highlighted).id)
+        if pod:
+            self.query_one("#links-chain", Static).update(links.chain(pod, self.objs))
+
+    def on_option_list_option_highlighted(self, _event):
+        self._show()
 
 
 # ---------------------------------------------------------------- dashboard
@@ -290,6 +360,7 @@ class LessonScreen(Screen):
         Binding("v", "toggle_live", "Live"),
         Binding("o", "toggle_output", "Output"),
         Binding("m", "map", "Map"),
+        Binding("l", "links", "Links"),
         Binding("d", "dashboard", "Dashboard"),
         Binding("r", "reset", "Reset"),
         Binding("q", "quit", "Quit"),
@@ -558,6 +629,9 @@ class LessonScreen(Screen):
 
     def action_map(self):
         self.app.push_screen(MapScreen())
+
+    def action_links(self):
+        self.app.push_screen(LinksScreen(self.course.lesson.namespace or "kube-system"))
 
     def action_dashboard(self):
         self.app.pop_screen()
@@ -837,6 +911,10 @@ Screen { background: $background; }
 #map-scroll { padding: 1 2; }
 #map { width: auto; }
 #map-legend { margin: 1 0 0 0; max-width: 90; }
+#links-title { height: 1; background: $boost; padding: 0 1; }
+#links-main { height: 1fr; }
+#links-pods { width: 38; height: 1fr; border: none; border-right: solid $panel-lighten-1; background: $background; }
+#links-scroll { width: 1fr; padding: 0 2; }
 #outline { height: 1fr; margin: 1 1 0 1; border: none; background: $background; }
 #outline > .option-list--option { padding: 0 1; }
 #dash-status { padding: 0 2; height: 1; }
