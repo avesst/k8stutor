@@ -148,6 +148,8 @@ class LinksScreen(Screen):
     @work(exclusive=True, group="links")
     async def refresh_links(self):
         self.objs = await links.fetch(self.namespace)
+        if not self.is_attached:
+            return
         ol = self.query_one("#links-pods", OptionList)
         chain = self.query_one("#links-chain", Static)
         if self.objs.error:
@@ -359,6 +361,7 @@ class LessonScreen(Screen):
         Binding("s", "shell", "Shell"),
         Binding("v", "toggle_live", "Live"),
         Binding("o", "toggle_output", "Output"),
+        Binding("z", "zoom_output", "Zoom"),
         Binding("m", "map", "Map"),
         Binding("l", "links", "Links"),
         Binding("d", "dashboard", "Dashboard"),
@@ -366,6 +369,8 @@ class LessonScreen(Screen):
         Binding("q", "quit", "Quit"),
         Binding("escape", "escape", "Stop", priority=True),
         Binding("tab", "complete", show=False, priority=True),
+        Binding("pageup", "page_output(-1)", show=False, priority=True),
+        Binding("pagedown", "page_output(1)", show=False, priority=True),
         Binding("up", "history(-1)", show=False, priority=True),
         Binding("down", "history(1)", show=False, priority=True),
     ]
@@ -379,6 +384,7 @@ class LessonScreen(Screen):
         self.solution_armed = False
         self.proc: asyncio.subprocess.Process | None = None
         self.history: list[str] = []
+        self.cmd_start = 0  # line in #output where the last command begins
         self.hist_pos = 0
         self.tracker = live.Tracker()
         self.snap: live.Snapshot | None = None
@@ -595,13 +601,16 @@ class LessonScreen(Screen):
         cmd = self.query_one("#cmd", Input)
         typing = self.focused is cmd
         if action in ("prev", "next"):
+            # In the output pane the arrows scroll; elsewhere they change step.
+            if self.focused is self.query_one("#output"):
+                return False
             return not typing or cmd.value == ""
-        if action in ("history", "complete"):
+        if action in ("history", "complete", "page_output"):
             return typing
         if action in ("command", "start_command"):
             return not typing
         if action == "escape":
-            return typing or self.proc is not None
+            return typing or self.proc is not None or self.has_class("zoomed")
         return True
 
     def action_prev(self):
@@ -695,6 +704,8 @@ class LessonScreen(Screen):
     async def fetch_live(self):
         ns = self.course.lesson.namespace or "kube-system"
         snap = await live.fetch(ns)
+        if not self.is_attached:
+            return  # the screen was closed while kubectl ran
         self.tracker.update(snap)
         self.snap = snap
         box = self.query_one("#livebox")
@@ -718,11 +729,55 @@ class LessonScreen(Screen):
         cmd.cursor_position = len(first)
 
     def focus_text(self):
-        self.set_focus(self.query_one("#content"))
+        # While the output is zoomed the text is hidden, so focus the output instead.
+        target = "#output" if self.has_class("zoomed") else "#content"
+        self.set_focus(self.query_one(target))
 
     def action_toggle_output(self):
         out = self.query_one("#output", RichLog)
+        if self.has_class("zoomed"):
+            self.action_zoom_output()
         out.display = not out.display
+        self._output_title()
+
+    def action_zoom_output(self, keep_focus: bool = False):
+        out = self.query_one("#output", RichLog)
+        cmd = self.query_one("#cmd", Input)
+        zoomed = not self.has_class("zoomed")
+        self.set_class(zoomed, "zoomed")
+        if zoomed:
+            out.display = True
+            if not keep_focus:
+                self.set_focus(out)
+            # Open at the start of the last command, like a pager.
+            self.call_after_refresh(out.scroll_to, y=self.cmd_start, animate=False)
+        elif self.focused is not cmd:
+            self.focus_text()
+        self._output_title()
+
+    def action_page_output(self, direction: int):
+        """PgUp/PgDn in the command bar: zoom the output and page through it, keep typing focus."""
+        out = self.query_one("#output", RichLog)
+        if not out.lines:
+            return
+        if not self.has_class("zoomed"):
+            self.action_zoom_output(keep_focus=True)
+            return
+        if direction < 0:
+            out.scroll_page_up(animate=False)
+        else:
+            out.scroll_page_down(animate=False)
+
+    def _output_title(self):
+        out = self.query_one("#output", RichLog)
+        n = max(0, len(out.lines) - self.cmd_start - 1)
+        if self.has_class("zoomed") and self.focused is self.query_one("#cmd"):
+            hint = "PgUp PgDn scroll · Esc: back"
+        elif self.has_class("zoomed"):
+            hint = "↑↓ PgUp PgDn Home End scroll · z or Esc: back"
+        else:
+            hint = "z: full screen · o: hide"
+        out.border_title = f"OUTPUT · last command: {n} lines · {hint}" if out.lines else f"OUTPUT · {hint}"
 
     def action_escape(self):
         box = self.query_one("#completions", Static)
@@ -734,6 +789,9 @@ class LessonScreen(Screen):
                 os.killpg(self.proc.pid, signal.SIGTERM)
             except ProcessLookupError:
                 pass
+            return
+        if self.has_class("zoomed"):
+            self.action_zoom_output()
             return
         self.focus_text()
 
@@ -852,7 +910,11 @@ class LessonScreen(Screen):
             return
         out = self.query_one("#output", RichLog)
         out.display = True
+        if out.lines:
+            out.write(Text(""))
+        self.cmd_start = len(out.lines)
         out.write(Text(f"$ {line}", style="bold cyan"))
+        self._output_title()
         self.stream(script, str(cwd))
 
     @work(group="cmd")
@@ -876,8 +938,17 @@ class LessonScreen(Screen):
                 out.write(Text("(stopped)", style="yellow"))
         finally:
             self.proc = None
-            self.refresh_bindings()
-        self.fetch_live()
+            if proc.returncode is None:
+                # Cancelled, e.g. the learner left the lesson during `kubectl get -w`.
+                try:
+                    os.killpg(proc.pid, signal.SIGTERM)
+                except ProcessLookupError:
+                    pass
+            if self.is_attached:
+                self.refresh_bindings()
+                self._output_title()
+        if self.is_attached:
+            self.fetch_live()
 
     def action_shell(self):
         d = self.course.lesson_dir()
@@ -932,7 +1003,10 @@ Screen { background: $background; }
 #feedback.hint { border: round $secondary; }
 #feedback.busy { border: round $warning; }
 #livebox { width: 2fr; max-width: 60; border: round $primary-darken-1; border-title-color: $text-muted; padding: 0 1; }
-#output { height: 12; border-top: solid $panel-lighten-1; display: none; padding: 0 1; }
+#output { height: 40%; min-height: 8; border-top: solid $panel-lighten-1; border-title-color: $text-muted; display: none; padding: 0 1; }
+#output:focus { border-top: solid $accent; }
+LessonScreen.zoomed #main, LessonScreen.zoomed #steps { display: none; }
+LessonScreen.zoomed #output { height: 1fr; }
 #cmd { margin: 0 0; }
 #completions { display: none; height: auto; max-height: 10; padding: 0 2; background: $boost; }
 Confirm { align: center middle; }
