@@ -150,7 +150,7 @@ LESSON = Lesson(
             Two parts are involved:
 
             - `spec.volumes`: what the storage is (an `emptyDir`, a ConfigMap as in
-              lesson 7, a PersistentVolumeClaim, ...).
+              lesson 8, a PersistentVolumeClaim, ...).
             - `containers[].volumeMounts`: where each container mounts it.
 
             An **emptyDir** is an empty directory created when the Pod starts and

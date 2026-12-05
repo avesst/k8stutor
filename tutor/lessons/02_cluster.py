@@ -30,16 +30,11 @@ LESSON = Lesson(
     namespace=None,
     steps=[
         Page(
-            title="What Kubernetes actually does",
+            title="The programs behind the records",
             text="""
-            Kubernetes is a **reconciliation engine**. You never tell it "start this
-            process". You write down the state you want ("three copies of nginx 1.27,
-            reachable on port 80"), store that in a database, and a set of control loops
-            keep comparing the real world with what you wrote and fix any difference.
-
-            If you know configuration management, compare it to Puppet or Ansible
-            running in a tight loop forever. If you know systemd, compare it to
-            `Restart=always`, but for whole applications across many machines.
+            Lesson 1 described Kubernetes as records plus controllers that act on them.
+            This lesson looks at the actual programs that do that work, and where
+            they run.
 
             A cluster has two halves:
 
@@ -92,7 +87,7 @@ LESSON = Lesson(
             explain="""
             One node has the `control-plane` role; the others are workers. Ordinary
             workloads go to the workers, because the control-plane node carries a
-            **taint** that repels them (lesson 12 covers taints).
+            **taint** that repels them (lesson 13 covers taints).
             """,
         ),
         Quiz(

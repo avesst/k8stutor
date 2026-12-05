@@ -116,7 +116,7 @@ LESSON = Lesson(
         Page(
             title="Work that finishes",
             text="""
-            Deployments (lesson 4) keep processes running forever. Plenty of work
+            Deployments (lesson 5) keep processes running forever. Plenty of work
             should run **once and finish**: a database migration, a backup, a report.
             A **Job** runs Pods until a given number of them **exit 0**.
 

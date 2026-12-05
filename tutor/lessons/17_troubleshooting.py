@@ -180,8 +180,8 @@ LESSON = Lesson(
             text="""
             `kubectl get pods` shows the `api` Pods are not running.
 
-            Find out what state they are in, why, and fix the Deployment. (Lessons 2
-            and 4.)
+            Find out what state they are in, why, and fix the Deployment. (Lessons 3
+            and 5.)
             """,
             check=check_api_image,
             timeout=150,
@@ -199,7 +199,7 @@ LESSON = Lesson(
             has run, so there are no logs to read.
 
             Find out what the kubelet is waiting for, and fix the Deployment.
-            (Lesson 7.)
+            (Lesson 8.)
             """,
             check=check_web_config,
             timeout=150,
@@ -221,7 +221,7 @@ kubectl rollout status deployment/web --timeout=120s""",
             ```
 
             fails. Find out why the Service does not reach the Pods, and fix it.
-            (Lessons 3 and 6.)
+            (Lessons 4 and 7.)
             """,
             check=check_web_service,
             solution="""kubectl patch service web --type=merge -p '{"spec":{"selector":{"app":"shop","tier":"web"}}}'""",
@@ -240,7 +240,7 @@ kubectl rollout status deployment/web --timeout=120s""",
             kubectl exec toolbox -- wget -qO- -T 3 http://api
             ```
 
-            but the connection fails anyway. Find out why. (Lesson 6.)
+            but the connection fails anyway. Find out why. (Lesson 7.)
             """,
             check=check_api_service,
             solution="""kubectl patch service api --type=json -p '[{"op":"replace","path":"/spec/ports/0/targetPort","value":80}]'""",
@@ -261,11 +261,11 @@ kubectl rollout status deployment/web --timeout=120s""",
                - `ImagePullBackOff`: wrong image name or tag, a private registry
                  without pull credentials, or no network.
                - `Pending`: no node fits (resources, taints, node selector:
-                 lessons 9 and 12) or a PVC is unbound (lesson 10).
+                 lessons 10 and 13) or a PVC is unbound (lesson 11).
                - `ContainerCreating` for long: volume or ConfigMap/Secret problems.
                - `CrashLoopBackOff`: the program starts and dies, so read
                  `kubectl logs --previous`.
-               - `Running` but not Ready: the readiness probe fails (lesson 8).
+               - `Running` but not Ready: the readiness probe fails (lesson 9).
             3. **Service unreachable?** `kubectl get endpointslices`. No endpoints
                means the selector and labels do not match, or the Pods are not
                Ready. Endpoints but connection refused means a wrong `targetPort`.

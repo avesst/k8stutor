@@ -59,7 +59,7 @@ LESSON = Lesson(
         Page(
             title="Controllers: the systemd of Kubernetes",
             text="""
-            In lesson 2 a deleted Pod stayed dead. In practice you almost never create
+            In lesson 3 a deleted Pod stayed dead. In practice you almost never create
             Pods yourself. You create a **controller** object that creates Pods for you
             and keeps them running.
 
@@ -98,7 +98,7 @@ LESSON = Lesson(
 
             The ReplicaSet keeps the count right. The Deployment manages ReplicaSets, one
             per version of the Pod template, which is what makes rolling updates possible
-            (lesson 5).
+            (lesson 6).
             """,
         ),
         Task(
@@ -169,7 +169,7 @@ kubectl rollout status deployment/web --timeout=120s
         Task(
             title="Self-healing",
             text="""
-            Now repeat the experiment from lesson 2. In one window, watch the Pods. In
+            Now repeat the experiment from lesson 3. In one window, watch the Pods. In
             another window (or after Ctrl-C), delete one:
 
             ```

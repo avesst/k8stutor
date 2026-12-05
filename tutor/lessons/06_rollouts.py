@@ -233,7 +233,7 @@ kubectl rollout status deployment/web --timeout=120s
             explain="""
             `maxUnavailable` stopped the rollout from removing more old Pods while the new
             ones were not Ready. The service runs at reduced capacity, but it still runs.
-            This is why readiness matters so much (lesson 8).
+            This is why readiness matters so much (lesson 9).
             """,
         ),
         Task(

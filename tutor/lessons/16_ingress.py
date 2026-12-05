@@ -220,7 +220,7 @@ LESSON = Lesson(
         Page(
             title="From Services to HTTP routing",
             text=f"""
-            A ClusterIP Service (lesson 6) is reachable only inside the cluster. A
+            A ClusterIP Service (lesson 7) is reachable only inside the cluster. A
             NodePort or LoadBalancer Service opens one TCP port per application. That
             is layer 4: it knows nothing about hostnames or URL paths.
 
@@ -392,7 +392,7 @@ kubectl apply -f route.yaml
             !for i in $(seq 20); do curl -s -H 'Host: shop.example.test' http://<node-ip>:<node-port>/; done | sort | uniq -c
             ```
 
-            Combined with lesson 5, this is how progressive delivery tools roll out a
+            Combined with lesson 6, this is how progressive delivery tools roll out a
             new version step by step.
             """,
             check=check_canary,

@@ -22,7 +22,7 @@ Log = Callable[[str], None]
 
 # Course outline for the dashboard: (section title, lesson ids).
 SECTIONS = [
-    ("Foundations", ["cluster", "pods", "labels"]),
+    ("Foundations", ["bigpicture", "cluster", "pods", "labels"]),
     ("Running applications", ["deployments", "rollouts"]),
     ("Networking and configuration", ["services", "config"]),
     ("Health and resources", ["probes", "resources"]),

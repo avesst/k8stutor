@@ -188,7 +188,7 @@ LESSON = Lesson(
             By default, every Pod can talk to every other Pod in the cluster, in every
             namespace. Picture one big LAN with no firewall. A **NetworkPolicy**
             changes that. It is a set of firewall rules that applies to the Pods its
-            `podSelector` picks (by labels, as in lesson 3), not to IP addresses.
+            `podSelector` picks (by labels, as in lesson 4), not to IP addresses.
 
             The rules work like this:
 
@@ -340,7 +340,7 @@ kubectl apply -f allow-frontend.yaml
             ```
 
             Note the address `web.{NS}`: a Service in another namespace is reached as
-            `<service>.<namespace>` (lesson 6).
+            `<service>.<namespace>` (lesson 7).
             """,
             check=check_monitoring,
             solution=f"""

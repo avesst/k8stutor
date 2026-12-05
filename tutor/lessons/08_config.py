@@ -105,7 +105,7 @@ LESSON = Lesson(
 
             - **ConfigMap**: plain key/value data, such as settings or whole config files.
             - **Secret**: the same idea, for credentials. Values are stored base64-encoded,
-              and access can be restricted separately with RBAC (lesson 13).
+              and access can be restricted separately with RBAC (lesson 14).
 
             A Pod consumes them in two ways:
 
