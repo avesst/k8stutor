@@ -1010,6 +1010,7 @@ LessonScreen.zoomed #output { height: 1fr; }
 #cmd { margin: 0 0; }
 #completions { display: none; height: auto; max-height: 10; padding: 0 2; background: $boost; }
 Confirm { align: center middle; }
+CommandPalette > Vertical { width: 80; max-width: 90%; }
 #dialog { width: 70; height: auto; padding: 1 2; border: thick $warning; background: $surface; }
 """
 
