@@ -4,7 +4,8 @@ A lesson is a list of steps. There are three kinds of step:
 
 - Page: text only; the learner reads it and moves on.
 - Task: the learner changes the cluster; `check(kube)` inspects it.
-- Quiz: the learner finds a fact (usually with kubectl) and types it in.
+- Quiz: the learner types in an answer. A title starting with "Recall:" or "Predict:"
+  marks a question to answer without looking it up; the prompt changes accordingly.
 
 A Task check raises Fail("what is wrong and how to fix it") on the first problem
 it finds, and returns None or a short success message when everything is right.
@@ -55,6 +56,19 @@ class Quiz:
     explain: str = ""
     hints: list[str] = field(default_factory=list)
     setup: str = ""
+
+    @property
+    def prompt(self) -> str:
+        """How to arrive at the answer, shown below the question."""
+        if self.title.startswith("Recall:"):
+            return "Recall the answer from what you have read so far"
+        if self.title.startswith("Predict:"):
+            return "Make your prediction"
+        if "kubectl" not in self.text:
+            if re.search(r"^\s*!", self.text, re.M):
+                return "Run the command above to find the answer"
+            return "Work out the answer from the text above"
+        return "Find the answer with kubectl"
 
     def accepted(self, kube: Kube) -> list[str]:
         a = self.answers(kube) if callable(self.answers) else self.answers

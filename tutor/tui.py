@@ -437,7 +437,7 @@ class LessonScreen(Screen):
         if isinstance(s, Task):
             body += "\n\n---\n\n**Your turn.** Type the commands (just start with `kubectl` or `k`), then press **c** to check."
         elif isinstance(s, Quiz):
-            body += "\n\n---\n\n**Question.** Find the answer with kubectl, then type it below and press Enter."
+            body += f"\n\n---\n\n**Question.** {s.prompt}, then type it below and press Enter."
         else:
             body += "\n\n---\n\nPress **→** to continue."
         self.query_one("#text", Markdown).update(body)
