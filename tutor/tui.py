@@ -480,7 +480,8 @@ class LessonScreen(Screen):
             t.append("  ✔ done", style="green")
         self.query_one("#steps", Static).update(t)
 
-    def render_feedback(self):
+    def render_feedback(self, reveal: bool = False):
+        """Redraw the feedback box; `reveal` scrolls down to it."""
         parts = []
         fb = self.query_one("#feedback", Markdown)
         fb.remove_class("ok", "bad", "hint", "busy")
@@ -512,9 +513,17 @@ class LessonScreen(Screen):
         fb.display = bool(parts)
         if cls:
             fb.add_class(cls)
-        fb.update("\n\n".join(parts))
-        if self.result or self.show_solution:
-            self.call_after_refresh(self.query_one("#content").scroll_end, animate=False)
+        updated = fb.update("\n\n".join(parts))
+        if reveal:
+            self.scroll_to_feedback(updated)
+
+    @work(group="reveal")
+    async def scroll_to_feedback(self, updated):
+        # Markdown mounts its new text asynchronously; scrolling earlier uses the old height.
+        step = self.course.step
+        await updated
+        if self.is_attached and self.course.step is step:
+            self.query_one("#content").scroll_end(animate=False)
 
     def refresh_header_progress(self):
         done, total = self.course.course_progress()
@@ -531,13 +540,13 @@ class LessonScreen(Screen):
         else:
             self.app.call_from_thread(self._set_busy, msg)
 
-    def _set_busy(self, msg: str | None):
+    def _set_busy(self, msg: str | None, reveal: bool = False):
         self.busy = msg
-        self.render_feedback()
+        self.render_feedback(reveal)
 
     def _set_result(self, outcome: Outcome):
         self.result = outcome
-        self.render_feedback()
+        self.render_feedback(reveal=True)
         self.refresh_header_progress()
 
     @work(thread=True, group="prepare")
@@ -576,7 +585,7 @@ class LessonScreen(Screen):
             self.notify("This step is a question: type your answer and press Enter.")
             return
         if self._guard():
-            self._set_busy("Checking...")
+            self._set_busy("Checking...", reveal=True)
             self.run_check()
 
     @work(thread=True, group="grade")
@@ -651,7 +660,7 @@ class LessonScreen(Screen):
             return
         if not self.course.next_hint():
             self.notify("No more hints. Press x to see the solution.")
-        self.render_feedback()
+        self.render_feedback(reveal=True)
 
     def action_solution(self):
         if isinstance(self.course.step, Page):
@@ -673,7 +682,7 @@ class LessonScreen(Screen):
 
     def _show_solution(self, text: str):
         self.show_solution = text
-        self.render_feedback()
+        self.render_feedback(reveal=True)
 
     def action_reset(self):
         l = self.course.lesson
@@ -890,7 +899,7 @@ class LessonScreen(Screen):
                 self.focus_text()
         elif isinstance(self.course.step, Quiz):
             if self._guard():
-                self._set_busy("Checking your answer...")
+                self._set_busy("Checking your answer...", reveal=True)
                 self.run_answer(line)
         else:
             self.notify("Commands start with kubectl, k, or ! for any other shell command.", severity="warning")
