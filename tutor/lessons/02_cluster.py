@@ -216,7 +216,11 @@ LESSON = Lesson(
             other directly: the scheduler does not tell a kubelet to start a Pod; it
             writes the node name into the Pod's record, and the kubelet on that node
             notices. That is why you can learn the whole system by reading records
-            with `kubectl get -o yaml`.
+            with `kubectl get <type> <name> -o yaml`. For example, the record of one node:
+
+            ```
+            kubectl get node @cluster@-worker -o yaml
+            ```
             """,
         ),
         Quiz(
