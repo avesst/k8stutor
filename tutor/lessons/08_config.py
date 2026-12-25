@@ -187,9 +187,10 @@ LESSON = Lesson(
         Task(
             title="Use both in a Pod",
             text="""
-            `app.yaml` in your workspace defines a Pod that takes the ConfigMap as env
-            variables, one key of the Secret as an env variable, and the ConfigMap again as
-            files under `/etc/app`. Replace the three TODOs and apply it:
+            `app.yaml` in your workspace defines a Pod that takes the ConfigMap `app-config`
+            as env variables, the key `PASSWORD` of your Secret `app-secret` (not the tutor's
+            `db-credentials`) as an env variable, and the ConfigMap again as files under
+            `/etc/app`. Replace the three TODOs and apply it:
 
             ```
             !${EDITOR:-vi} app.yaml
