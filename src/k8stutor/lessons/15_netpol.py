@@ -312,7 +312,7 @@ kubectl apply -f allow-frontend.yaml
             text=f"""
             The most common NetworkPolicy mistake hides in one dash. Compare:
 
-            ```
+            ```diagram
             # (a)                                  # (b)
             from:                                  from:
               - namespaceSelector:                   - namespaceSelector:

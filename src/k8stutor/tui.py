@@ -10,13 +10,20 @@ import signal
 import subprocess
 import textwrap
 
+from rich._wrap import divide_line
+from rich.segment import Segment
 from rich.text import Text
 from textual import on, work
 from textual.app import App, ComposeResult
 from textual.binding import Binding
 from textual.containers import Horizontal, Vertical, VerticalScroll
+from textual.content import Content
 from textual.screen import ModalScreen, Screen
-from textual.widgets import Footer, Input, Label, Markdown, OptionList, RichLog, Static
+from textual.strip import Strip
+from textual.style import Style
+from textual.widgets import Footer, Input, Label, OptionList, RichLog, Static
+from textual.widgets import Markdown as TextualMarkdown
+from textual.widgets.markdown import MarkdownFence
 from textual.widgets.option_list import Option
 
 from . import ask, complete, concepts, links, live
@@ -50,6 +57,77 @@ def bar(done: int, total: int, width: int = 10) -> Text:
 
 def pct(done: int, total: int) -> int:
     return round(100 * done / total) if total else 0
+
+
+# ---------------------------------------------------------------- markdown
+
+
+class WrappedCode(Content):
+    """Code whose continuation lines are indented and marked. The marker is only drawn, so it is never copied."""
+
+    MARKER = "↪ "
+
+    def _rows(self, width: int, style_line=lambda y, line: line):
+        """Yield (content, offset in the source line, source line number, indent) for each row on screen.
+
+        The indent is None on the first row of a source line.
+        """
+        for y, line in enumerate(self.split(allow_blank=True)):
+            line = style_line(y, line).expand_tabs(8)
+            breaks = divide_line(line.plain, width)
+            if not breaks:
+                yield line.rstrip_end(width), 0, y, None
+                continue
+            first, rest = line.divide(breaks[:1])
+            yield first.rstrip(), 0, y, None
+            indent = min(len(line.plain) - len(line.plain.lstrip()), width // 2)
+            offsets = divide_line(rest.plain, max(1, width - indent - len(self.MARKER)))
+            for row, offset in zip(rest.divide(offsets), [0, *offsets]):
+                yield row.rstrip(), breaks[0] + offset, y, indent
+
+    def get_height(self, rules, width):
+        return sum(1 for _ in self._rows(width)) if width else 0
+
+    def render_strips(self, width, height, style, options):
+        if not width:
+            return []
+
+        def style_line(y, line):
+            if options.post_style is not None:
+                line = line.stylize(options.post_style)
+            if options.selection and options.selection_style and (span := options.selection.get_span(y)):
+                start, end = span
+                line = line.stylize(options.selection_style, start, len(line) if end == -1 else end)
+            return line
+
+        strips = []
+        for row, x, y, indent in self._rows(width, style_line):
+            segments = []
+            if indent is not None:
+                segments.append(Segment(" " * indent + self.MARKER, (style + Style(dim=True)).rich_style))
+            for text, text_style in row.render(style, end="", parse_style=options.get_style):
+                # The offset lets Textual map the mouse position to the source text.
+                segments.append(Segment(text, (style + text_style).rich_style_with_offset(x, y)))
+                x += len(text)
+            strips.append(Strip(segments))
+        return strips[:height]
+
+
+class Fence(MarkdownFence):
+    """A code block that wraps long lines, except in diagrams, where wrapping would break the drawing."""
+
+    def __init__(self, markdown, token, code):
+        super().__init__(markdown, token, code)
+        self.set_class(self.lexer != "diagram", "wrap")
+
+    @classmethod
+    def highlight(cls, code, language, ansi=False, dark=False):
+        content = super().highlight(code, language, ansi=ansi, dark=dark)
+        return content if language == "diagram" else WrappedCode(content.plain, content.spans)
+
+
+class Markdown(TextualMarkdown):
+    BLOCKS = {**TextualMarkdown.BLOCKS, "fence": Fence, "code_block": Fence}
 
 
 # ---------------------------------------------------------------- confirm dialog
@@ -1125,6 +1203,8 @@ AskScreen { align: center middle; }
 #ask-box { width: 90%; max-width: 110; height: 85%; border: round $accent; background: $surface; padding: 0 1; }
 #ask-log { height: 1fr; }
 #ask-log Markdown { margin: 0; }
+Fence.wrap { overflow: hidden; }
+Fence.wrap > Label { width: 1fr; }
 .ask-question { margin: 1 0; color: $accent; text-style: bold; }
 Confirm { align: center middle; }
 CommandPalette > Vertical { width: 80; max-width: 90%; }
