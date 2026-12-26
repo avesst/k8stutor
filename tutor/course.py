@@ -283,7 +283,8 @@ class Course:
         except KubeError as e:
             return Outcome(False, f"kubectl error: {e}")
         if not right:
-            return Outcome(False, f"`{text}` is not quite right. Try again, or press h for a hint.")
+            help_ = "h for a hint" if self.hints_left() else "x for the solution"
+            return Outcome(False, f"`{text}` is not quite right. Try again, or press {help_}.")
         self.mark_done()
         return Outcome(True, "Correct.", s.explain)
 
@@ -291,6 +292,9 @@ class Course:
         hints = getattr(self.step, "hints", [])
         n = self.p["hints"].get(f"{self.lesson.id}:{self.idx}", 0)
         return hints[:n]
+
+    def hints_left(self) -> bool:
+        return len(self.hints_shown()) < len(getattr(self.step, "hints", []))
 
     def next_hint(self) -> bool:
         """Reveal one more hint. Returns False when there are none left."""

@@ -656,7 +656,7 @@ class LessonScreen(Screen):
 
     def action_hint(self):
         if not getattr(self.course.step, "hints", []):
-            self.notify("No hints for this step." + (" Press x for the solution." if isinstance(self.course.step, Task) else ""))
+            self.notify("No hints for this step." + ("" if isinstance(self.course.step, Page) else " Press x for the solution."))
             return
         if not self.course.next_hint():
             self.notify("No more hints. Press x to see the solution.")
@@ -668,7 +668,8 @@ class LessonScreen(Screen):
             return
         if not self.solution_armed:
             self.solution_armed = True
-            self.notify("Press x again to show the solution. (Try h for a hint first.)")
+            tip = " (Try h for a hint first.)" if self.course.hints_left() else ""
+            self.notify("Press x again to show the solution." + tip)
             return
         self.load_solution()
 
