@@ -19,7 +19,7 @@ from textual.screen import ModalScreen, Screen
 from textual.widgets import Footer, Input, Label, Markdown, OptionList, RichLog, Static
 from textual.widgets.option_list import Option
 
-from . import complete, concepts, links, live
+from . import ask, complete, concepts, links, live
 from .course import SECTIONS, Course, Outcome
 from .kube import CLUSTER, KUBECONFIG, Kube, KubeError, cluster_exists, env
 from .lesson import Lesson, Page, Quiz, Task
@@ -180,6 +180,89 @@ class LinksScreen(Screen):
 
     def on_option_list_option_highlighted(self, _event):
         self._show()
+
+
+# ---------------------------------------------------------------- questions to Claude
+
+
+class AskScreen(ModalScreen):
+    """Ask about the current step. `turns` outlives the screen, so reopening it continues the conversation."""
+
+    BINDINGS = [
+        Binding("escape", "dismiss", "Back to the lesson"),
+        Binding("up", "scroll(-1)", show=False),
+        Binding("down", "scroll(1)", show=False),
+        Binding("pageup", "scroll(-10)", show=False),
+        Binding("pagedown", "scroll(10)", show=False),
+    ]
+
+    def __init__(self, course: Course, turns: list[ask.Turn], output: str, result: Outcome | None):
+        super().__init__()
+        self.course = course
+        self.turns = turns
+        self.output = output
+        self.result = result
+        self.answering = False
+
+    def compose(self) -> ComposeResult:
+        with Vertical(id="ask-box"):
+            with VerticalScroll(id="ask-log", can_focus=False):
+                yield Static(Text("Sent to Claude: this lesson up to the current step and its solution, hints you opened, "
+                                  "your last command with its output, the last check result, and this conversation. "
+                                  "The claude CLI adds your account email, working directory and system details.",
+                                  style="dim"))
+                for t in self.turns:
+                    yield Static(Text(f"› {t.question}"), classes="ask-question")
+                    yield Markdown(t.answer)
+            yield Input(id="ask-input", placeholder="Ask about this step and press Enter")
+
+    def on_mount(self):
+        box = self.query_one("#ask-box")
+        box.border_title = f"ASK · {self.course.step.title}"
+        box.border_subtitle = "↑↓ PgUp PgDn scroll · Esc: back"
+        self.query_one("#ask-input").focus()
+        self.query_one("#ask-log").anchor()
+
+    def action_scroll(self, lines: int):
+        self.query_one("#ask-log").scroll_relative(y=lines, animate=False)
+
+    @on(Input.Submitted, "#ask-input")
+    def submitted(self, event: Input.Submitted):
+        question = event.value.strip()
+        if not question:
+            return
+        if self.answering:
+            self.notify("Wait for the current answer first.", severity="warning")
+            return
+        event.input.value = ""
+        self.answering = True
+        self.answer(question)
+
+    @work(group="ask")
+    async def answer(self, question: str):
+        prompt = ask.build_prompt(self.course, self.turns, question, self.output, self.result)
+        log = self.query_one("#ask-log")
+        waiting = Static(Text("⏳ Thinking...", style="dim"))
+        md = Markdown()
+        await log.mount(Static(Text(f"› {question}"), classes="ask-question"), waiting, md)
+        log.anchor()
+        text, finished = "", False
+        stream = Markdown.get_stream(md)
+        try:
+            async for piece in ask.ask(prompt):
+                waiting.display = False
+                text += piece
+                await stream.write(piece)
+            finished = True
+        except ask.AskError as e:
+            await log.mount(Static(Text(f"✘ {e}", style="red")))
+        finally:
+            # Also reached when the screen closes mid-answer: keep what there is.
+            if text:
+                self.turns.append(ask.Turn(question, text if finished else text + " …\n\n*(stopped)*"))
+            self.answering = False
+            waiting.display = False
+            await stream.stop()
 
 
 # ---------------------------------------------------------------- dashboard
@@ -343,6 +426,15 @@ class Dashboard(Screen):
 
 # ---------------------------------------------------------------- lesson view
 
+
+class CommandBar(Input):
+    def check_consume_key(self, key: str, character: str | None) -> bool:
+        # On a question the bar has focus from the start; `?` still opens Ask until something is typed.
+        if key == "question_mark" and not self.value:
+            return False
+        return super().check_consume_key(key, character)
+
+
 class LessonScreen(Screen):
     BINDINGS = [
         Binding("left", "prev", "Prev", priority=True),
@@ -350,6 +442,7 @@ class LessonScreen(Screen):
         Binding("c", "check", "Check"),
         Binding("h", "hint", "Hint"),
         Binding("x", "solution", "Solution"),
+        Binding("question_mark", "ask", "Ask", key_display="?", priority=True),
         # Every command starts with `k` or `!`, so typing one starts the command bar.
         # These are priority bindings: Textual runs those before it forwards the next
         # key, so a fast burst ("kubectl run ...") lands in the bar, not on shortcuts.
@@ -384,6 +477,7 @@ class LessonScreen(Screen):
         self.solution_armed = False
         self.proc: asyncio.subprocess.Process | None = None
         self.history: list[str] = []
+        self.last_command: list[str] = []  # its command line and output, for questions to Claude
         self.cmd_start = 0  # line in #output where the last command begins
         self.hist_pos = 0
         self.tracker = live.Tracker()
@@ -406,7 +500,7 @@ class LessonScreen(Screen):
                 yield Static(id="live")
         yield RichLog(id="output", wrap=False, markup=False, highlight=False, max_lines=2000)
         yield Static(id="completions")
-        yield Input(id="cmd", select_on_focus=False)
+        yield CommandBar(id="cmd", select_on_focus=False)
         yield Footer()
 
     def on_mount(self):
@@ -614,6 +708,8 @@ class LessonScreen(Screen):
             if self.focused is self.query_one("#output"):
                 return False
             return not typing or cmd.value == ""
+        if action == "ask":
+            return not typing or cmd.value == ""
         if action in ("history", "complete", "page_output"):
             return typing
         if action in ("command", "start_command"):
@@ -650,6 +746,11 @@ class LessonScreen(Screen):
 
     def action_links(self):
         self.app.push_screen(LinksScreen(self.course.lesson.namespace or "kube-system"))
+
+    def action_ask(self):
+        c = self.course
+        turns = self.app.asked.setdefault((c.lesson.id, c.idx), [])
+        self.app.push_screen(AskScreen(c, turns, "\n".join(self.last_command), self.result))
 
     def action_dashboard(self):
         self.app.pop_screen()
@@ -923,6 +1024,7 @@ class LessonScreen(Screen):
         if out.lines:
             out.write(Text(""))
         self.cmd_start = len(out.lines)
+        self.last_command = [f"$ {line}"]
         out.write(Text(f"$ {line}", style="bold cyan"))
         self._output_title()
         self.stream(script, str(cwd))
@@ -940,7 +1042,9 @@ class LessonScreen(Screen):
         try:
             assert proc.stdout is not None
             async for raw in proc.stdout:
-                out.write(Text(raw.decode(errors="replace").rstrip("\n")))
+                text = raw.decode(errors="replace").rstrip("\n")
+                out.write(Text(text))
+                self.last_command.append(text)
             rc = await proc.wait()
             if rc not in (0, -signal.SIGTERM):
                 out.write(Text(f"(exit status {rc})", style="red"))
@@ -1019,6 +1123,11 @@ LessonScreen.zoomed #main, LessonScreen.zoomed #steps { display: none; }
 LessonScreen.zoomed #output { height: 1fr; }
 #cmd { margin: 0 0; }
 #completions { display: none; height: auto; max-height: 10; padding: 0 2; background: $boost; }
+AskScreen { align: center middle; }
+#ask-box { width: 90%; max-width: 110; height: 85%; border: round $accent; background: $surface; padding: 0 1; }
+#ask-log { height: 1fr; }
+#ask-log Markdown { margin: 0; }
+.ask-question { margin: 1 0; color: $accent; text-style: bold; }
 Confirm { align: center middle; }
 CommandPalette > Vertical { width: 80; max-width: 90%; }
 #dialog { width: 70; height: auto; padding: 1 2; border: thick $warning; background: $surface; }
@@ -1032,6 +1141,8 @@ class TutorApp(App):
     def __init__(self):
         super().__init__()
         self.course = Course()
+        # Questions asked in this session, by lesson id and step index.
+        self.asked: dict[tuple[str, int], list[ask.Turn]] = {}
 
     def on_mount(self):
         self.push_screen(Dashboard())
