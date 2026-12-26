@@ -1,5 +1,5 @@
-from tutor.kube import dig
-from tutor.lesson import Lesson, Page, Quiz, Task, container, fail, pod_state, pods_for, require
+from k8stutor.kube import dig
+from k8stutor.lesson import Lesson, Page, Quiz, Task, container, fail, pod_state, pods_for, require
 
 
 def job_state(k, job: dict) -> str:

@@ -130,7 +130,8 @@ def selftest(names: list[str], keep: bool) -> int:
     return 1 if failures else 0
 
 
-def main(argv: list[str]) -> int:
+def main(argv: list[str] | None = None) -> int:
+    argv = sys.argv[1:] if argv is None else argv
     if not argv:
         from .tui import run
 

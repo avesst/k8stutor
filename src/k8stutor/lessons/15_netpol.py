@@ -1,5 +1,5 @@
-from tutor.kube import dig
-from tutor.lesson import Lesson, Page, Quiz, Task, fail, require
+from k8stutor.kube import dig
+from k8stutor.lesson import Lesson, Page, Quiz, Task, fail, require
 
 NS = "netpol"
 OTHER = "netpol-monitoring"

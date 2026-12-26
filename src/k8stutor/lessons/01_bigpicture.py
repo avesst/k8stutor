@@ -1,5 +1,5 @@
-from tutor.kube import dig
-from tutor.lesson import Lesson, Page, Quiz, Task, fail, labels, pod_ready, pod_state, require
+from k8stutor.kube import dig
+from k8stutor.lesson import Lesson, Page, Quiz, Task, fail, labels, pod_ready, pod_state, require
 
 SETUP = """
 kubectl create deployment demo --image=nginx:1.27-alpine --replicas=3 >/dev/null

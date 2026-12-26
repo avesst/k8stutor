@@ -1,5 +1,5 @@
-from tutor.kube import dig
-from tutor.lesson import Lesson, Page, Quiz, Task, fail, pod_ready, require
+from k8stutor.kube import dig
+from k8stutor.lesson import Lesson, Page, Quiz, Task, fail, pod_ready, require
 
 NS = "ingress"
 EG_VERSION = "v1.9.3"

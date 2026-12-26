@@ -1,7 +1,7 @@
 import urllib.request
 
-from tutor.kube import dig
-from tutor.lesson import Lesson, Page, Quiz, Task, fail, pod_ready, pods_for, require
+from k8stutor.kube import dig
+from k8stutor.lesson import Lesson, Page, Quiz, Task, fail, pod_ready, pods_for, require
 
 NODE_PORT = 30080
 

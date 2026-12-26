@@ -14,7 +14,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable
 
-from .kube import CONTEXT, PROJECT_DIR, STATE_DIR, Kube, KubeError, shell
+from .kube import CONTEXT, STATE_DIR, Kube, KubeError, shell
 from .lesson import Fail, Lesson, Page, Quiz, Task
 from .lessons import load
 
@@ -68,7 +68,7 @@ class Course:
     def __init__(self, persist: bool = True, workspace: Path | None = None):
         self.lessons: list[Lesson] = load()
         self.persist = persist
-        self.workspace = workspace or PROJECT_DIR / "workspace"
+        self.workspace = workspace or STATE_DIR / "workspace"
         self.progress_file = STATE_DIR / "progress.json"
         self._lock = threading.Lock()
         self.p = self._load_progress()

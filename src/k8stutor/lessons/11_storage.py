@@ -1,5 +1,5 @@
-from tutor.kube import dig
-from tutor.lesson import Lesson, Page, Quiz, Task, container, containers, fail, pod_spec, require, require_pod_ready
+from k8stutor.kube import dig
+from k8stutor.lesson import Lesson, Page, Quiz, Task, container, containers, fail, pod_spec, require, require_pod_ready
 
 
 def check_shared(k):

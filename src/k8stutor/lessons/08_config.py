@@ -1,7 +1,7 @@
 import base64
 
-from tutor.kube import dig
-from tutor.lesson import Lesson, Page, Quiz, Task, fail, require, require_pod_ready
+from k8stutor.kube import dig
+from k8stutor.lesson import Lesson, Page, Quiz, Task, fail, require, require_pod_ready
 
 APP_YAML = """
 # A Pod that reads configuration three ways. Replace each TODO, then:

@@ -1,5 +1,5 @@
-from tutor.kube import Kube, dig
-from tutor.lesson import Lesson, Page, Quiz, Task, fail, labels, require, require_pod_ready
+from k8stutor.kube import Kube, dig
+from k8stutor.lesson import Lesson, Page, Quiz, Task, fail, labels, require, require_pod_ready
 
 EXTRA_NS = "labels-staging"
 

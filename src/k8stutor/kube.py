@@ -29,7 +29,6 @@ CLUSTER = _cluster_name()
 CONTEXT = f"kind-{CLUSTER}"
 STATE_DIR = STATE_ROOT / CLUSTER
 KUBECONFIG = STATE_DIR / "kubeconfig"
-PROJECT_DIR = Path(__file__).resolve().parent.parent
 KIND_CONFIG = Path(__file__).resolve().parent / "kind-cluster.yaml"
 
 # Sentinel meaning "use the Kube object's namespace".
@@ -86,7 +85,7 @@ class Kube:
     def _raise(r: subprocess.CompletedProcess):
         msg = r.stderr.strip() or r.stdout.strip()
         if "connection refused" in msg or "no such host" in msg or "context" in msg and "does not exist" in msg:
-            raise KubeError("Cannot reach the cluster. Start it with: ./k8stutor cluster up")
+            raise KubeError("Cannot reach the cluster. Start it with: k8stutor cluster up")
         raise KubeError(msg)
 
     def get(self, kind: str, name: str, ns=_NS) -> dict | None:

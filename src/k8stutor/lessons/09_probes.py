@@ -1,5 +1,5 @@
-from tutor.kube import dig
-from tutor.lesson import (
+from k8stutor.kube import dig
+from k8stutor.lesson import (
     Lesson, Page, Quiz, Task, container, fail, pod_ready, pod_state, pods_for,
     require, require_deployment_ready,
 )

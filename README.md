@@ -1,0 +1,60 @@
+# k8stutor
+
+An interactive Kubernetes course in the terminal, geared towards Linux system
+administrators. Its 17 lessons run from Pods to RBAC, network policy and
+troubleshooting. You work on a real cluster on your own machine, and the tutor
+checks each task against it.
+
+## Requirements
+
+- Linux and Python 3.12 or later
+- [Docker](https://docs.docker.com/engine/install/)
+- [kind](https://kind.sigs.k8s.io/docs/user/quick-start/#installation)
+- [kubectl](https://kubernetes.io/docs/tasks/tools/)
+- Optional: [Claude Code](https://claude.com/claude-code), to ask questions about
+  the current step. The question is sent to Claude along with the step's context
+  and the output of your last command.
+
+## Install
+
+```
+uv tool install k8stutor
+```
+
+## Use
+
+```
+k8stutor
+```
+
+Press `u` on the dashboard to create the cluster (one control plane and two
+workers), then Enter to open a lesson. The footer lists the available keys.
+
+| Command | Purpose |
+| --- | --- |
+| `k8stutor` | Start the tutor |
+| `k8stutor status` | Show the current lesson and step |
+| `k8stutor cluster up\|down\|status` | Create, delete or inspect the cluster |
+
+## Files
+
+Progress, lesson files and the cluster's kubeconfig are in
+`~/.local/state/k8stutor/` (or under `$XDG_STATE_HOME`). The tutor does not touch
+your `~/.kube/config`.
+
+To remove everything, run `k8stutor cluster down`, delete that directory, and run
+`uv tool uninstall k8stutor`.
+
+## Development
+
+```
+uv run k8stutor             # run from a checkout
+uv run k8stutor selftest    # run every lesson's solution against the cluster
+```
+
+`selftest` resets the lessons it runs, so set `K8STUTOR_CLUSTER` to another name
+and create that cluster first if you want to keep your own.
+
+## License
+
+[0BSD](LICENSE)

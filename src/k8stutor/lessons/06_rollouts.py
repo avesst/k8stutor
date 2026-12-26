@@ -1,5 +1,5 @@
-from tutor.kube import dig
-from tutor.lesson import Lesson, Page, Quiz, Task, container, fail, pod_ready, pods_for, require, require_deployment_ready
+from k8stutor.kube import dig
+from k8stutor.lesson import Lesson, Page, Quiz, Task, container, fail, pod_ready, pods_for, require, require_deployment_ready
 
 WEB_YAML = """
 apiVersion: apps/v1
