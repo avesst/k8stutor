@@ -140,6 +140,14 @@ def shell(script: str, cwd: Path | None = None, capture: bool = True, timeout: i
     )
 
 
+def open_shell(cwd: Path) -> int:
+    """Run the user's own shell in `cwd`, pointed at the tutor's cluster, until they exit it."""
+    cwd.mkdir(parents=True, exist_ok=True)
+    e = env()
+    e["K8STUTOR"] = "1"
+    return subprocess.run([os.environ.get("SHELL", "/bin/bash")], cwd=cwd, env=e).returncode
+
+
 def cluster_exists() -> bool:
     r = subprocess.run(["kind", "get", "clusters"], capture_output=True, text=True, env=env())
     return CLUSTER in r.stdout.split()

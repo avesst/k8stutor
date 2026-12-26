@@ -33,8 +33,16 @@ workers), then Enter to open a lesson. The footer lists the available keys.
 | Command | Purpose |
 | --- | --- |
 | `k8stutor` | Start the tutor |
+| `k8stutor shell` | Open a shell in the current lesson's workspace |
 | `k8stutor status` | Show the current lesson and step |
 | `k8stutor cluster up\|down\|status` | Create, delete or inspect the cluster |
+
+### Using your own terminal
+
+You can run commands inside the tutor, or press `s` in a lesson to open a shell.
+To work in a separate terminal window, run `k8stutor shell` there. It starts your
+shell in the current lesson's workspace, where its manifests are, with `kubectl`
+pointed at the tutor's cluster. Exit it and run it again when you change lessons.
 
 ## Files
 

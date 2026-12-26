@@ -21,7 +21,7 @@ from textual.widgets.option_list import Option
 
 from . import ask, complete, concepts, links, live
 from .course import SECTIONS, Course, Outcome
-from .kube import CLUSTER, KUBECONFIG, Kube, KubeError, cluster_exists, env
+from .kube import CLUSTER, KUBECONFIG, Kube, KubeError, cluster_exists, env, open_shell
 from .lesson import Lesson, Page, Quiz, Task
 
 SHELL_PREFIX = 'k() { kubectl "$@"; }\n'
@@ -1077,9 +1077,7 @@ class LessonScreen(Screen):
         else:
             with self.app.suspend():
                 print(f"Shell in {d} with KUBECONFIG={KUBECONFIG}. Type `exit` to return to the tutor.\n")
-                e = env()
-                e["K8STUTOR"] = "1"
-                subprocess.run([sh], cwd=d, env=e)
+                open_shell(d)
             return
         r = subprocess.run(cmd, capture_output=True, text=True)
         if r.returncode == 0:

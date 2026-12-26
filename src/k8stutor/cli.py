@@ -10,12 +10,13 @@ from pathlib import Path
 
 from . import ui
 from .course import Course
-from .kube import CLUSTER, KIND_CONFIG, KUBECONFIG, STATE_DIR, Kube, KubeError, cluster_exists, env, shell
+from .kube import CLUSTER, KIND_CONFIG, KUBECONFIG, STATE_DIR, Kube, KubeError, cluster_exists, env, open_shell, shell
 from .lesson import Fail, Quiz, Task
 
 USAGE = """\
 Usage: k8stutor                      start the tutor
        k8stutor status               show the current lesson and step
+       k8stutor shell                open a shell in the current lesson's workspace
        k8stutor cluster up|down|status
        k8stutor selftest [LESSON ...] [--keep]
 """
@@ -152,5 +153,9 @@ def main(argv: list[str] | None = None) -> int:
         print(f"Lesson {l.number}: {l.title}, step {course.idx + 1}/{len(l.steps)}: {course.step.title}")
         print(f"Course progress: {done}/{total} exercises")
         return 0
+    if cmd == "shell":
+        d = course.lesson_dir()
+        print(f"Shell for lesson {l.number} ({l.title}) in {d}, using the tutor's cluster. Type `exit` to leave.")
+        return open_shell(d)
     print(USAGE)
     return 2
