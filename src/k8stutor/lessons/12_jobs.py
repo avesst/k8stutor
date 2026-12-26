@@ -164,7 +164,7 @@ LESSON = Lesson(
 
             ```
             kubectl create job countdown --image=busybox:1.37 -- sh -c 'for i in 5 4 3 2 1; do echo $i; sleep 1; done; echo liftoff'
-            kubectl get jobs,pods -w
+            kubectl get pods -l job-name=countdown -w
             ```
             """,
             check=check_countdown,
