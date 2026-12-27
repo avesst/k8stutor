@@ -174,12 +174,12 @@ class MapScreen(Screen):
         state[c.lesson.id] = "current"
         self.query_one("#map", Static).update(concepts.render(state))
         self.query_one("#map-legend", Markdown).update(concepts.LINKS)
-        key = Text("\n ")
-        key.append(" learned ", style="bold green")
-        key.append("  ")
-        key.append(f" in lesson {c.lesson.number} ", style="bold black on cyan")
-        key.append("  ")
-        key.append(" coming later ", style="grey89")
+        key = Text("\n Concept colors:  ")
+        key.append("■ learned", style="bold green")
+        key.append("   ")
+        key.append(f" in this lesson ({c.lesson.number}) ", style="bold black on cyan")
+        key.append("   ")
+        key.append("■ not learned yet", style="grey54")
         mine = concepts.concepts_in(c.lesson.id)
         if mine:
             key.append(f"\n\n New in lesson {c.lesson.number} ({c.lesson.title}): ", style="bold")

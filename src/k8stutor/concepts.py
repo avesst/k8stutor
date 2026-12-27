@@ -108,14 +108,14 @@ _NAMES = re.compile(
 
 def render(state: dict[str, str]) -> Text:
     """state maps lesson id -> "done", "current" or "todo"."""
-    text = Text(MAP.strip("\n"), style="grey46")
+    text = Text(MAP.strip("\n"))
     for pattern, style in _ARROWS:
         for m in pattern.finditer(text.plain):
             text.stylize(style, m.start(), m.end())
     for m in _NAMES.finditer(text.plain):
         lesson = CONCEPTS[m.group(0)]
         s = state.get(lesson, "todo")
-        style = {"done": "bold green", "current": "bold black on cyan"}.get(s, "grey89")
+        style = {"done": "bold green", "current": "bold black on cyan"}.get(s, "grey54")
         text.stylize(style, m.start(), m.end())
     for header in ("HOW IT RUNS", "WHAT YOU DECLARE"):
         i = text.plain.find(header)
