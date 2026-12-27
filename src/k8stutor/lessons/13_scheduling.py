@@ -329,7 +329,8 @@ kubectl rollout status deployment/fast --timeout=90s
             kubectl describe nodes | grep -E '^Name:|^Taints:'
             ```
 
-            What is the taint on the control-plane node? (The key is enough.)
+            What is the taint on the control-plane node? (A taint has the form
+            `key=value:effect`, where the value is optional. The key is enough.)
             """,
             answers=cp_taint,
             hints=["It starts with `node-role.kubernetes.io/`."],
