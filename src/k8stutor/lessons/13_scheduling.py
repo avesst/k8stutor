@@ -408,14 +408,17 @@ kubectl rollout status deployment/cruncher --timeout=90s
         Quiz(
             title="Predict: draining a node",
             text="""
-            Before the next step: you will drain the node that runs some of the
-            Deployment's Pods. Afterwards, will the Deployment have all its Pods running
-            again, on other nodes? (yes or no)
+            Before the next step: you will drain the `disk=ssd` node, where both `fast`
+            Pods run. Remember that `fast` has a nodeSelector. Will its Pods be running
+            on another node afterwards? (yes or no)
             """,
-            answers=["yes", "y"],
+            answers=["no", "n"],
+            hints=["Which nodes have the label `disk=ssd`?"],
             explain="""
-            Yes. Drain evicts the Pods; their ReplicaSet sees too few and creates
-            replacements, which the scheduler places on the nodes that are left.
+            No. Drain evicts the Pods, and their ReplicaSet creates replacements, but
+            the scheduler may only place those on a `disk=ssd` node. The only one is
+            being drained. Without the nodeSelector (and the taint on the other
+            worker), they would have started elsewhere.
             """,
         ),
         Task(
