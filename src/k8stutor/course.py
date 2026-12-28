@@ -71,6 +71,8 @@ class Course:
         self.workspace = workspace or STATE_DIR / "workspace"
         self.progress_file = STATE_DIR / "progress.json"
         self._lock = threading.Lock()
+        # Lesson whose namespace is kubectl's default; unknown until this process has set it.
+        self._context_lesson: str | None = None
         self.p = self._load_progress()
         if persist:
             self._migrate_workspace()
@@ -187,7 +189,7 @@ class Course:
 
     def needs_prepare(self) -> bool:
         l = self.lesson
-        if l.id not in self.p["started"]:
+        if l.id not in self.p["started"] or l.id != self._context_lesson:
             return True
         return bool(self.step.setup.strip()) and f"{l.id}:{self.idx}" not in self.p["setup_done"]
 
@@ -206,6 +208,7 @@ class Course:
             k.kubectl("create", "namespace", l.namespace)
             k.kubectl("label", "namespace", l.namespace, "k8stutor=lesson", "--overwrite")
         k.kubectl("config", "set-context", CONTEXT, f"--namespace={l.namespace or 'default'}")
+        self._context_lesson = l.id
         if l.id not in self.p["started"]:
             if l.setup.strip():
                 log("Preparing the lesson in the cluster...")
