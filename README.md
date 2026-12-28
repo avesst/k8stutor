@@ -1,7 +1,7 @@
 # k8stutor
 
 An interactive Kubernetes course in the terminal, geared towards Linux system
-administrators. Its 17 lessons run from Pods to RBAC, network policy and
+administrators. Its 19 lessons run from Pods to RBAC, network policy and
 troubleshooting. You work on a real cluster on your own machine, and the tutor
 checks each task against it.
 

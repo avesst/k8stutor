@@ -95,7 +95,7 @@ LESSON = Lesson(
             Pods are **cattle, not pets**. A Pod is placed on one node once, and it never
             moves. If the node dies, the Pod dies with it. Nothing recreates a bare Pod.
             That is the job of higher-level objects such as Deployments, which you will
-            meet in lesson 5.
+            meet in lesson @n:deployments@.
 
             You are now in the namespace `pods`, which the tutor created for this lesson.
             """,

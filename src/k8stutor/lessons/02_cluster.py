@@ -32,7 +32,7 @@ LESSON = Lesson(
         Page(
             title="The programs behind the records",
             text="""
-            Lesson 1 described Kubernetes as records plus controllers that act on them.
+            Lesson @n:bigpicture@ described Kubernetes as records plus controllers that act on them.
             This lesson looks at the actual programs that do that work, and where
             they run.
 
@@ -87,7 +87,7 @@ LESSON = Lesson(
             explain="""
             One node has the `control-plane` role; the others are workers. Ordinary
             workloads go to the workers, because the control-plane node carries a
-            **taint** that repels them (lesson 13 covers taints).
+            **taint** that repels them (lesson @n:scheduling@ covers taints).
             """,
         ),
         Quiz(
@@ -232,7 +232,7 @@ LESSON = Lesson(
             explain="""
             Everything else, kubectl included, goes through the API server. That single
             door is where authentication, authorization and validation happen (lesson
-            14).
+            @n:rbac@).
             """,
             hints=["Look at the diagram on the previous page."],
         ),
@@ -247,7 +247,7 @@ LESSON = Lesson(
             You write `spec`, controllers report what they see in `status`. When they
             match, nothing happens.
             """,
-            hints=["Lesson 1, step 2."],
+            hints=["Lesson @n:bigpicture@, step 2."],
         ),
     ],
 )

@@ -483,7 +483,7 @@ class Dashboard(Screen):
                 self.notify(f"Resetting lesson {lesson.number}...")
                 self.do_reset(lesson)
 
-        self.app.push_screen(Confirm(f"Reset lesson {lesson.number} ({lesson.title})? This deletes its namespace, files and progress."), done)
+        self.app.push_screen(Confirm(f"Reset lesson {lesson.number} ({lesson.title})? This deletes its namespace and progress{'; your files are kept' if lesson.workdir else ' and files'}."), done)
 
     @work(thread=True, group="course")
     def do_reset(self, lesson: Lesson):
@@ -871,7 +871,7 @@ class LessonScreen(Screen):
             if yes:
                 self.do_reset()
 
-        self.app.push_screen(Confirm(f"Reset lesson {l.number}? This deletes its namespace and files, and starts it over."), done)
+        self.app.push_screen(Confirm(f"Reset lesson {l.number}? This deletes its namespace{'; your files are kept' if l.workdir else ' and files'}. The lesson starts over."), done)
 
     @work(thread=True, group="prepare")
     def do_reset(self):

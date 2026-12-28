@@ -233,7 +233,7 @@ LESSON = Lesson(
             For every new Pod without a node, `kube-scheduler` runs two phases:
 
             1. **Filter**: drop nodes that cannot run the Pod: not enough unreserved
-               CPU or memory (lesson 10), a missing required label, a taint the Pod
+               CPU or memory (lesson @n:resources@), a missing required label, a taint the Pod
                does not tolerate, a cordoned node.
             2. **Score**: rank the remaining nodes (spread replicas, balance usage) and
                pick the best one.
@@ -275,7 +275,7 @@ LESSON = Lesson(
         Task(
             title="Label a node",
             text="""
-            Nodes carry labels just like Pods (lesson 4). Some are built in:
+            Nodes carry labels just like Pods (lesson @n:labels@). Some are built in:
 
             ```
             kubectl get nodes --show-labels

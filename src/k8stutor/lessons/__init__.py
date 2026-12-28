@@ -15,18 +15,26 @@ from ..lesson import Lesson
 
 # Lesson text writes node and container names as "@cluster@-worker"; the real names
 # depend on the kind cluster's name.
-TOKEN = "@cluster@"
+# Text refers to another lesson's number as "@n:services@", so that lessons can be
+# renumbered freely.
+TOKEN = re.compile(r"@cluster@|@n:(\w+)@")
 
 
-def _fill(obj):
-    """Replace TOKEN in every string field of a lesson and its steps."""
+def _fill(obj, numbers: dict[str, int]):
+    """Replace the tokens in every string field of a lesson or step."""
+
+    def fill(value):
+        if not isinstance(value, str):
+            return value
+        return TOKEN.sub(lambda m: str(numbers[m.group(1)]) if m.group(1) else CLUSTER, value)
+
     for name, value in vars(obj).items():
-        if isinstance(value, str) and TOKEN in value:
-            setattr(obj, name, value.replace(TOKEN, CLUSTER))
-        elif isinstance(value, list) and any(isinstance(v, str) for v in value):
-            setattr(obj, name, [v.replace(TOKEN, CLUSTER) if isinstance(v, str) else v for v in value])
+        if isinstance(value, str):
+            setattr(obj, name, fill(value))
+        elif isinstance(value, list):
+            setattr(obj, name, [fill(v) for v in value])
         elif isinstance(value, dict):
-            setattr(obj, name, {k: v.replace(TOKEN, CLUSTER) if isinstance(v, str) else v for k, v in value.items()})
+            setattr(obj, name, {k: fill(v) for k, v in value.items()})
 
 
 def load() -> list[Lesson]:
@@ -38,8 +46,9 @@ def load() -> list[Lesson]:
         lesson = importlib.import_module(f"{__name__}.{mod}").LESSON
         lesson.id = m.group(2)
         lesson.number = int(m.group(1))
-        _fill(lesson)
-        for step in lesson.steps:
-            _fill(step)
         lessons.append(lesson)
+    numbers = {l.id: l.number for l in lessons}
+    for lesson in lessons:
+        for obj in (lesson, *lesson.steps):
+            _fill(obj, numbers)
     return lessons

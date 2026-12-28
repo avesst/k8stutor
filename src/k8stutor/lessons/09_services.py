@@ -147,7 +147,7 @@ LESSON = Lesson(
         Page(
             title="Why Pods need a Service",
             text="""
-            Every Pod gets its own IP address, but Pods come and go (lessons 5 and 6), and
+            Every Pod gets its own IP address, but Pods come and go (lessons @n:deployments@ and @n:rollouts@), and
             their IPs change with them. Clients need one stable address.
 
             A **Service** gives you that:
@@ -228,7 +228,7 @@ LESSON = Lesson(
             answers=endpoint_count,
             hints=["Count the IPs in the ENDPOINTS column."],
             explain="""
-            Scale the Deployment and the list follows. A Pod that is not Ready (lesson 9)
+            Scale the Deployment and the list follows. A Pod that is not Ready (lesson @n:probes@)
             is taken out of the list, so it gets no traffic. This is the first thing to
             check when "the Service does not work": no endpoints means the selector
             matches no Ready Pods.
@@ -297,7 +297,7 @@ sleep 3
             text=f"""
             A **NodePort** Service additionally opens one port (30000-32767) on **every**
             node and forwards it to the Pods. It is the simplest way in from outside.
-            Cloud setups use `type: LoadBalancer` on top of this, and lesson 16 covers
+            Cloud setups use `type: LoadBalancer` on top of this, and lesson @n:ingress@ covers
             HTTP routing with Ingress.
 
             ```diagram

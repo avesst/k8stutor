@@ -105,7 +105,7 @@ LESSON = Lesson(
 
             - **ConfigMap**: plain key/value data, such as settings or whole config files.
             - **Secret**: the same idea, for credentials. Values are stored base64-encoded,
-              and access can be restricted separately with RBAC (lesson 14).
+              and access can be restricted separately with RBAC (lesson @n:rbac@).
 
             A Pod consumes them in two ways:
 
@@ -299,11 +299,11 @@ kubectl wait --for=condition=Ready pod/app --timeout=90s
 
             The API server does not check that the target exists when the Pod is
             created; the kubelet resolves the name when it starts the container. That
-            is the `CreateContainerConfigError` from lesson 1. Environment variables
+            is the `CreateContainerConfigError` from lesson @n:bigpicture@. Environment variables
             are read once, at container start. Files from a volume are refreshed by
             the kubelet while the Pod runs.
 
-            A Secret is a ConfigMap with a separate permission (lesson 14), not with
+            A Secret is a ConfigMap with a separate permission (lesson @n:rbac@), not with
             encryption: base64 is an encoding.
             """,
         ),

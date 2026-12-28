@@ -22,8 +22,8 @@ Log = Callable[[str], None]
 
 # Course outline for the dashboard: (section title, lesson ids).
 SECTIONS = [
-    ("Foundations", ["bigpicture", "cluster", "pods", "labels"]),
-    ("Running applications", ["deployments", "rollouts"]),
+    ("Foundations", ["bigpicture", "cluster", "pods", "manifests", "labels"]),
+    ("Running applications", ["deployments", "rollouts", "shop_web"]),
     ("Networking and configuration", ["services", "config"]),
     ("Health and resources", ["probes", "resources"]),
     ("Storage and batch work", ["storage", "jobs"]),
@@ -133,7 +133,8 @@ class Course:
         return Kube(self.lesson.namespace)
 
     def lesson_dir(self, lesson: Lesson | None = None) -> Path:
-        return self.workspace / (lesson or self.lesson).id
+        l = lesson or self.lesson
+        return self.workspace / (l.workdir or l.id)
 
     def find_lesson(self, key: str) -> Lesson | None:
         for l in self.lessons:
@@ -247,7 +248,7 @@ class Course:
             Kube().kubectl("delete", "namespace", l.namespace, "--ignore-not-found", "--wait=true", timeout=180)
         if l.cleanup.strip():
             self._run(l.cleanup, "Lesson cleanup", log)
-        if files:
+        if files and not l.workdir:
             shutil.rmtree(self.lesson_dir(l), ignore_errors=True)
         self._forget_cluster_state(l)
         self.p["step"][l.id] = 0

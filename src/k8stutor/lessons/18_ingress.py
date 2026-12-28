@@ -220,7 +220,7 @@ LESSON = Lesson(
         Page(
             title="From Services to HTTP routing",
             text=f"""
-            A ClusterIP Service (lesson 7) is reachable only inside the cluster. A
+            A ClusterIP Service (lesson @n:services@) is reachable only inside the cluster. A
             NodePort or LoadBalancer Service opens one TCP port per application. That
             is layer 4: it knows nothing about hostnames or URL paths.
 
@@ -303,7 +303,7 @@ LESSON = Lesson(
 
             Watch the controller react: for each Gateway, it starts an Envoy proxy
             Deployment and a Service in `{EG_NS}`. That is a reconciliation loop
-            (lesson 1) at work.
+            (lesson @n:bigpicture@) at work.
             """,
             check=check_gateway,
             timeout=180,
@@ -400,7 +400,7 @@ kubectl apply -f route.yaml
             !for i in $(seq 20); do curl -s -H 'Host: shop.example.test' http://<node-ip>:<node-port>/; done | sort | uniq -c
             ```
 
-            Combined with lesson 6, this is how progressive delivery tools roll out a
+            Combined with lesson @n:rollouts@, this is how progressive delivery tools roll out a
             new version step by step.
             """,
             check=check_canary,
@@ -451,7 +451,7 @@ kubectl apply -f route.yaml
             title="How this connects",
             text="""
             The Gateway API adds a few **refers to** links in front of the Service
-            chain from lesson 7, and one more controller:
+            chain from lesson @n:services@, and one more controller:
 
             ```diagram
              HTTPRoute ──parentRefs──▶ Gateway ──gatewayClassName──▶ GatewayClass eg
@@ -463,7 +463,7 @@ kubectl apply -f route.yaml
             ```
 
             Traffic then flows: client → NodePort → Envoy Pods → Service → Pod. The
-            controller is the same idea as in lesson 1, installed by you instead of
+            controller is the same idea as in lesson @n:bigpicture@, installed by you instead of
             built in.
             """,
         ),

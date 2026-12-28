@@ -413,7 +413,7 @@ kubectl create clusterrolebinding k8stutor-viewer-nodes --clusterrole=k8stutor-n
             answers=["kube-apiserver", "apiserver", "api server", "the api server", "api-server"],
             explain="""
             The API server, on every request, before anything is stored. That is why it
-            is the only door to etcd (lesson 2).
+            is the only door to etcd (lesson @n:cluster@).
             """,
         ),
     ],

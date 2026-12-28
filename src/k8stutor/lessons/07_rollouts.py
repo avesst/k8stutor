@@ -148,7 +148,7 @@ LESSON = Lesson(
             answers=["2", "two"],
             explain="""
             Two. A new image is a new Pod template, so a new ReplicaSet. The old one
-            stays, scaled to 0, so you can roll back. Compare with scaling in lesson 5,
+            stays, scaled to 0, so you can roll back. Compare with scaling in lesson @n:deployments@,
             which kept one.
             """,
         ),
@@ -246,7 +246,7 @@ kubectl rollout status deployment/web --timeout=120s
             explain="""
             `maxUnavailable` stopped the rollout from removing more old Pods while the new
             ones were not Ready. The service runs at reduced capacity, but it still runs.
-            This is why readiness matters so much (lesson 9).
+            This is why readiness matters so much (lesson @n:probes@).
             """,
         ),
         Task(
@@ -305,7 +305,7 @@ kubectl rollout status deployment/web --timeout=120s
             the `pod-template-hash` label. A rollback scales an old ReplicaSet up
             again. The Deployment waits for new Pods to be **Ready** before
             continuing, which is why a bad release stalled instead of taking everything
-            down; lesson 9 shows where "Ready" comes from.
+            down; lesson @n:probes@ shows where "Ready" comes from.
             """,
         ),
         Quiz(

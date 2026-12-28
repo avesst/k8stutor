@@ -171,7 +171,7 @@ LESSON = Lesson(
               row, the kubelet **kills and restarts** the container. Compare it to
               systemd's `WatchdogSec=`.
             - **readinessProbe**: "may it receive traffic?" If it fails, the Pod stays
-              running but is **removed from Service endpoints** (lesson 7) until it
+              running but is **removed from Service endpoints** (lesson @n:services@) until it
               passes again. Nothing is restarted.
             - **startupProbe**: "has it finished starting?" Liveness and readiness are
               paused until it passes once. Use it for slow starters, so that liveness
@@ -276,7 +276,7 @@ kubectl exec "$pod" -- rm /usr/share/nginx/html/index.html
             hints=["`kubectl describe service web` lists ready addresses under `Endpoints:`."],
             explain="""
             This is the point of readiness: the Service only load-balances to Pods that
-            say they are ready. During a rolling update (lesson 6), it keeps traffic
+            say they are ready. During a rolling update (lesson @n:rollouts@), it keeps traffic
             away from new Pods until they can serve it.
 
             ```diagram
@@ -333,7 +333,7 @@ sleep 5
             The probe asks for `/healthz`, which nginx does not serve. After 2 failures
             the kubelet restarts the container, and after a few restarts the Pod enters
             `CrashLoopBackOff`: the kubelet waits longer and longer (up to 5 minutes)
-            between restarts. Remember this pattern for lesson 17.
+            between restarts. Remember this pattern for lesson @n:troubleshooting@.
             """,
         ),
         Task(
@@ -389,8 +389,8 @@ kubectl rollout status deployment/api --timeout=90s
             ```diagram
              kubelet runs readinessProbe ──▶ Pod condition Ready=True/False
                                                     │
-                          EndpointSlice lists only Ready Pods ──▶ Service traffic  (lesson 7)
-                          Deployment waits for Ready during a rollout             (lesson 6)
+                          EndpointSlice lists only Ready Pods ──▶ Service traffic  (lesson @n:services@)
+                          Deployment waits for Ready during a rollout             (lesson @n:rollouts@)
 
              kubelet runs livenessProbe ──fails──▶ kubelet restarts the container
             ```

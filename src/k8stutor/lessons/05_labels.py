@@ -179,10 +179,10 @@ LESSON = Lesson(
         Task(
             title="Namespaces",
             text=f"""
-            A **namespace** is a scope for names, permissions (lesson 14) and quotas. It
+            A **namespace** is a scope for names, permissions (lesson @n:rbac@) and quotas. It
             is not a security or network boundary by default: Pods in different
             namespaces can talk to each other freely until you add NetworkPolicies
-            (lesson 15). Think of directories: `/srv/shop/web` and `/srv/blog/web` can
+            (lesson @n:netpol@). Think of directories: `/srv/shop/web` and `/srv/blog/web` can
             coexist.
 
             Some objects are not namespaced at all (Nodes, Namespaces themselves,
@@ -233,7 +233,7 @@ kubectl wait -n {EXTRA_NS} --for=condition=Ready pod/web --timeout=90s
             answers=lambda k: [str(len(k.list("pods", ns="*", selector="k8s-app=kube-dns")))],
             hints=["`kubectl get pods -A -l k8s-app=kube-dns`"],
             explain="""
-            Those are the CoreDNS Pods, the cluster's DNS server. Lesson 7 shows how
+            Those are the CoreDNS Pods, the cluster's DNS server. Lesson @n:services@ shows how
             Services use it. To change kubectl's default namespace yourself (the tutor
             does this for you per lesson):
 
@@ -251,11 +251,11 @@ kubectl wait -n {EXTRA_NS} --for=condition=Ready pod/web --timeout=90s
             ```diagram
              ReplicaSet ┄┄ app=web ┄┄▶ Pods      which Pods to count
              Service    ┄┄ app=web ┄┄▶ Pods      where to send traffic
-             NetworkPolicy ┄ app=db ┄▶ Pods      whom a rule protects  (lesson 15)
+             NetworkPolicy ┄ app=db ┄▶ Pods      whom a rule protects  (lesson @n:netpol@)
             ```
 
             A query is evaluated again and again, so membership changes the moment a
-            label changes, as you saw in lesson 1. Annotations look similar but are
+            label changes, as you saw in lesson @n:bigpicture@. Annotations look similar but are
             never queried: they are notes for people and tools.
 
             Namespaces are a different thing: a scope for names (and for permissions

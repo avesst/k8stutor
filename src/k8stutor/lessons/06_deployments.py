@@ -1,5 +1,9 @@
+import re
+
 from k8stutor.kube import dig
-from k8stutor.lesson import Lesson, Page, Quiz, Task, container, fail, pods_for, require, require_deployment_ready
+from k8stutor.lesson import (
+    Lesson, Page, Quiz, Task, container, fail, labels, pods_for, require, require_applied, require_deployment_ready,
+)
 
 ORIG = "k8stutor/original-pods"
 
@@ -51,6 +55,24 @@ def check_scale(k):
     return "Five replicas, all ready."
 
 
+def check_clock(k):
+    d = require(k, "deployment", "clock")
+    require_applied(d, "clock.yaml")
+    image = container(d)["image"]
+    if image != "busybox:1.37":
+        fail(f"Deployment `clock` uses image `{image}`; it should use `busybox:1.37`.")
+    if labels(d["spec"]["template"]).get("app") != "clock":
+        fail("The Pods of Deployment `clock` should have the label `app=clock` (`spec.template.metadata.labels`).")
+    if not (container(d).get("command") or container(d).get("args")):
+        fail("The container has no `command`, so busybox has nothing to do and exits.")
+    require_deployment_ready(k, "clock", replicas=2)
+    for p in pods_for(k, "app=clock"):
+        name = p["metadata"]["name"]
+        if not re.search(r"\d\d:\d\d:\d\d", k.logs(name)):
+            fail(f"Pod `{name}` runs, but it has not printed the time. Look at `kubectl logs {name}`.")
+    return "Deployment `clock` runs from a manifest you wrote yourself."
+
+
 LESSON = Lesson(
     title="Deployments and ReplicaSets",
     summary="keeping N copies running, whatever happens",
@@ -59,7 +81,7 @@ LESSON = Lesson(
         Page(
             title="Controllers: the systemd of Kubernetes",
             text="""
-            In lesson 3 a deleted Pod stayed dead. In practice you almost never create
+            In lesson @n:pods@ a deleted Pod stayed dead. In practice you almost never create
             Pods yourself. You create a **controller** object that creates Pods for you
             and keeps them running.
 
@@ -98,7 +120,7 @@ LESSON = Lesson(
 
             The ReplicaSet keeps the count right. The Deployment manages ReplicaSets, one
             per version of the Pod template, which is what makes rolling updates possible
-            (lesson 6).
+            (lesson @n:rollouts@).
             """,
         ),
         Task(
@@ -169,7 +191,7 @@ kubectl rollout status deployment/web --timeout=120s
         Task(
             title="Self-healing",
             text="""
-            Now repeat the experiment from lesson 3. In one window, watch the Pods. In
+            Now repeat the experiment from lesson @n:pods@. In one window, watch the Pods. In
             another window (or after Ctrl-C), delete one:
 
             ```
@@ -262,10 +284,10 @@ kubectl rollout status deployment/web --timeout=120s
             ```
 
             **Owns** decides what is deleted together. **Selects** decides what the
-            ReplicaSet counts. That is why the unlabelled Pod in lesson 1 was no longer
+            ReplicaSet counts. That is why the unlabelled Pod in lesson @n:bigpicture@ was no longer
             counted, and a replacement appeared.
 
-            The ReplicaSet controller is the loop from lesson 1 in its plainest form:
+            The ReplicaSet controller is the loop from lesson @n:bigpicture@ in its plainest form:
             desired 3, observed 2, create 1.
             """,
         ),
@@ -281,9 +303,9 @@ kubectl rollout status deployment/web --timeout=120s
             """,
         ),
         Quiz(
-            title="Recall: lesson 1 revisited",
+            title="Recall: lesson @n:bigpicture@ revisited",
             text="""
-            In lesson 1 you removed the `app` label from a Pod and a new Pod appeared.
+            In lesson @n:bigpicture@ you removed the `app` label from a Pod and a new Pod appeared.
             Which object created it: the Deployment, the ReplicaSet or the Service?
             """,
             answers=["replicaset", "the replicaset", "rs", "replica set"],
@@ -292,6 +314,78 @@ kubectl rollout status deployment/web --timeout=120s
             one. The Deployment only manages ReplicaSets.
             """,
             hints=["Which object directly owns Pods?"],
+        ),
+        Page(
+            title="Three parts of a Deployment",
+            text="""
+            So far commands wrote the manifest for you. Next you write one yourself. The
+            `spec` of a Deployment answers three questions:
+
+            ```diagram
+             replicas   how many Pods should there be?
+             selector   which Pods count?          a label query
+             template   what does a new Pod look like?   a Pod, with its own labels
+            ```
+
+            The ReplicaSet creates Pods from `template` and finds them again with
+            `selector`. So the template must give every Pod the labels that the selector
+            looks for. If it doesn't, the ReplicaSet would never see its own Pods, and the
+            API server refuses the manifest.
+            """,
+        ),
+        Task(
+            title="Write it from an empty file",
+            text="""
+            Write `clock.yaml`, a Deployment named `clock`:
+
+            - It keeps 2 Pods running, labelled `app=clock`.
+            - Each runs `busybox:1.37` and prints the date every 5 seconds, forever.
+
+            In a shell, that is `while true; do date; sleep 5; done`.
+
+            ```
+            !${EDITOR:-vi} clock.yaml
+            kubectl apply --dry-run=server -f clock.yaml
+            kubectl apply -f clock.yaml
+            kubectl logs deployment/clock
+            ```
+
+            Start with the Pod, as in lesson @n:manifests@, and build the Deployment around
+            it. Look fields up with `kubectl explain deployment.spec` and
+            `kubectl explain pod.spec.containers`. Don't generate the file with
+            `kubectl create` this time.
+            """,
+            check=check_clock,
+            solution="""
+cat > clock.yaml <<'EOF'
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: clock
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: clock
+  template:
+    metadata:
+      labels:
+        app: clock
+    spec:
+      containers:
+        - name: clock
+          image: busybox:1.37
+          command: ["sh", "-c", "while true; do date; sleep 5; done"]
+EOF
+kubectl apply -f clock.yaml
+kubectl rollout status deployment/clock --timeout=120s
+""",
+            hints=[
+                "The top: `apiVersion: apps/v1`, `kind: Deployment`, `metadata` with the name, and `spec`.",
+                "`spec` has three parts at the same level: `replicas`, `selector` (with `matchLabels`) and `template`.",
+                "`template` holds `metadata` (with `labels`) and `spec` (with `containers`): a Pod without `apiVersion` and `kind`.",
+                "The container's `command` is a list: the program, then its arguments. To run a shell loop: `[\"sh\", \"-c\", \"<the loop>\"]`.",
+            ],
         ),
     ],
 )

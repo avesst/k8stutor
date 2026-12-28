@@ -93,6 +93,8 @@ class Lesson:
     # Shell run when the lesson starts (after the namespace exists) and when it is reset/left.
     setup: str = ""
     cleanup: str = ""
+    # Workspace directory shared by several lessons. The learner's files in it survive a reset.
+    workdir: str = ""
     id: str = ""
     number: int = 0
 
@@ -206,6 +208,14 @@ def require_deployment_ready(kube: Kube, name: str, replicas: int | None = None)
             detail = " " + pod_state(bad[0])
         fail(f"Deployment `{name}` has {ready}/{want} replicas ready ({updated} up to date).{detail}")
     return d
+
+
+def require_applied(obj: dict, file: str):
+    """Fail unless the object was created from a manifest with `kubectl apply`."""
+    if not dig(obj, "metadata.annotations", {}).get("kubectl.kubernetes.io/last-applied-configuration"):
+        kind, name = obj["kind"], obj["metadata"]["name"]
+        fail(f"{kind} `{name}` exists, but it was not created from a manifest. Delete it "
+             f"(`kubectl delete {kind.lower()} {name}`), then run `kubectl apply -f {file}`.")
 
 
 def labels(obj: dict) -> dict:
