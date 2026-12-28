@@ -98,7 +98,7 @@ def check_drained(k):
     node = ssd[0]
     name = node["metadata"]["name"]
     if not dig(node, "spec.unschedulable"):
-        fail(f"Node `{name}` is still schedulable. Drain it with `kubectl drain {name} --ignore-daemonsets --delete-emptydir-data`.")
+        fail(f"Node `{name}` is still schedulable. Drain it with `kubectl drain {name} --ignore-daemonsets --delete-emptydir-data --force`.")
     left = [p["metadata"]["name"] for p in pods_for(k, "app=fast") if p["spec"].get("nodeName") == name]
     if left:
         fail(f"Pods {', '.join(left)} still run on `{name}`. Cordon only stops new Pods; drain also evicts the existing ones.")
@@ -429,14 +429,17 @@ kubectl rollout status deployment/cruncher --timeout=90s
               controllers recreate them elsewhere.
 
             ```
-            kubectl drain <ssd-node> --ignore-daemonsets --delete-emptydir-data
+            kubectl drain <ssd-node> --ignore-daemonsets --delete-emptydir-data --force
             kubectl get pods -o wide
             ```
 
             `--ignore-daemonsets` is needed because DaemonSet Pods (kube-proxy, the
-            network plugin) belong on every node and are not evicted. If drain refuses
-            because of Pods "not managed by a controller" (bare Pods left over from
-            earlier lessons), add `--force`. Those Pods are deleted for good.
+            network plugin) belong on every node and are not evicted.
+
+            `--force` is needed because of the bare Pods left over from earlier lessons.
+            Without it, drain stops at "cannot delete Pods that declare no controller"
+            and evicts nothing. No controller recreates those Pods, so they are deleted
+            for good. On a real cluster, check what they are before you add the flag.
             """,
             check=check_drained,
             solution="""
