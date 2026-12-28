@@ -328,8 +328,16 @@ kubectl apply -f gateway.yaml
             kubectl describe httproute shop
             ```
 
-            In the status, look for `Accepted: True` (the Gateway took the route) and
-            `ResolvedRefs: True` (the backend Service exists).
+            In the status, look at the `Conditions`. Each one spans several lines, with
+            its name in `Type`, below its `Status`:
+
+            ```
+            Status:  True
+            Type:    Accepted
+            ```
+
+            `Status` should be `True` for both `Accepted` (the Gateway took the route)
+            and `ResolvedRefs` (the backend Service exists).
             """,
             check=check_route,
             timeout=120,
