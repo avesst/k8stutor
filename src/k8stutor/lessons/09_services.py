@@ -1,13 +1,56 @@
 import urllib.request
 
 from k8stutor.kube import dig
-from k8stutor.lesson import Lesson, Page, Quiz, Task, fail, pod_ready, pods_for, require
+from k8stutor.lesson import Lesson, Page, Quiz, Task, fail, pod_ready, pods_for, require, require_applied
 
 NODE_PORT = 30080
 
 SETUP = """
 kubectl create deployment web --image=nginx:1.27-alpine --replicas=2 --port=80 >/dev/null
 kubectl rollout status deployment/web --timeout=120s >/dev/null
+"""
+
+# A working Service to look at. Each Pod answers with its own name.
+EXAMPLE = """
+kubectl apply -f - >/dev/null <<'EOF'
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: hello
+spec:
+  replicas: 2
+  selector:
+    matchLabels: {app: hello}
+  template:
+    metadata:
+      labels: {app: hello}
+    spec:
+      containers:
+        - name: nginx
+          image: nginx:1.27-alpine
+          command: ["sh", "-c", "echo I am $(hostname) > /usr/share/nginx/html/index.html; exec nginx -g 'daemon off;'"]
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: hello
+spec:
+  selector:
+    app: hello
+  ports:
+    - port: 8080
+      targetPort: 80
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: client
+spec:
+  containers:
+    - {name: sh, image: "busybox:1.37", command: [sleep, infinity]}
+EOF
+kubectl rollout status deployment/hello --timeout=120s >/dev/null
+kubectl wait --for=condition=Ready pod/client --timeout=120s >/dev/null
 """
 
 BROKEN_API = """
@@ -27,24 +70,6 @@ EOF
 kubectl rollout status deployment/api --timeout=120s >/dev/null
 """
 
-NODEPORT_YAML = f"""
-# A NodePort Service: opens the same port on every node and forwards it to the Pods.
-# Fill in the TODOs, then: kubectl apply -f nodeport.yaml
-apiVersion: v1
-kind: Service
-metadata:
-  name: web-nodeport
-spec:
-  type: TODO              # NodePort
-  selector:
-    app: TODO             # the label of the web Pods
-  ports:
-    - port: 80            # the Service's own port (on its ClusterIP)
-      targetPort: 80      # the container port traffic goes to
-      nodePort: TODO      # {NODE_PORT} (allowed range: 30000-32767)
-"""
-
-
 def ready_endpoints(k, svc):
     n = 0
     for es in k.list("endpointslices", selector=f"kubernetes.io/service-name={svc}"):
@@ -63,6 +88,7 @@ def probe(k, url):
 
 def check_expose(k):
     svc = require(k, "service", "web")
+    require_applied(svc, "service.yaml")
     sel = dig(svc, "spec.selector", {})
     if sel != {"app": "web"}:
         fail(f"Service `web` selects `{sel}`; it should select `app=web`.")
@@ -111,6 +137,7 @@ def node_ip(k):
 
 def check_nodeport(k):
     svc = require(k, "service", "web-nodeport")
+    require_applied(svc, "nodeport.yaml")
     if dig(svc, "spec.type") != "NodePort":
         fail(f"Service `web-nodeport` has type `{dig(svc, 'spec.type')}`; it should be `NodePort`.")
     if dig(svc, "spec.selector", {}) != {"app": "web"}:
@@ -142,80 +169,142 @@ LESSON = Lesson(
     summary="a stable address in front of changing Pods",
     namespace="services",
     setup=SETUP,
-    files={"nodeport.yaml": NODEPORT_YAML},
     steps=[
         Page(
             title="Why Pods need a Service",
             text="""
-            Every Pod gets its own IP address, but Pods come and go (lessons @n:deployments@ and @n:rollouts@), and
-            their IPs change with them. Clients need one stable address.
+            Every Pod gets its own IP address, but Pods come and go (lessons @n:deployments@ and
+            @n:rollouts@), and each replacement gets a new IP. A client that remembers a
+            Pod's IP soon talks to nobody.
 
-            A **Service** gives you that:
-
-            - a **ClusterIP**: a virtual IP that no interface owns. On every node,
-              `kube-proxy` writes iptables/nftables (or IPVS) rules that DNAT traffic for
-              that IP to one of the Pods, much like a load balancer built from netfilter
-              rules.
-            - a **DNS name** served by CoreDNS: `<service>.<namespace>.svc.cluster.local`,
-              or just `<service>` from inside the same namespace.
-            - a **label selector**: the Service sends traffic to every Ready Pod whose
-              labels match. The current list of Pod IPs is kept in **EndpointSlice**
-              objects, which the control plane updates as Pods come and go.
+            A **Service** is a fixed address in front of a changing group of Pods. It has a
+            name and an IP that stay the same, and it passes each connection on to one of
+            the Pods.
 
             ```diagram
-             client Pod: wget http://web
-                  │  CoreDNS: web.services.svc.cluster.local
-                  ▼          = 10.96.x.y  (ClusterIP, virtual)
-             ┌────────────────────────────────────────────┐
-             │ kube-proxy rules on every node: DNAT to    │
-             │ one of the IPs in EndpointSlice web        │
-             └──────────┬─────────────────────┬───────────┘
-                        ▼                     ▼
-             ┌ Pod web-… ────────┐ ┌ Pod web-… ────────┐
-             │ app=web  Ready    │ │ app=web  Ready    │
-             │ 10.244.1.5:80     │ │ 10.244.2.7:80     │
-             └───────────────────┘ └───────────────────┘
-             The selector app=web decides who is in the slice.
+             client ──▶ Service web            always the same name and IP
+                           │
+                           │ which Pods have app=web, right now?
+                           ├──────▶ Pod web-…-x7k2q   app=web
+                           └──────▶ Pod web-…-p9d4m   app=web
             ```
 
-            The tutor created a Deployment `web` (2 nginx Pods, label `app=web`) in
-            namespace `services`.
+            How does it know its Pods? The same way a ReplicaSet does: with a **label
+            selector**. The Service keeps no list of its own that you have to maintain.
+
+            Three details for later in this lesson: the IP is virtual (the **ClusterIP**), a
+            DNS server in the cluster knows the name, and the kernel on every node does the
+            forwarding, much like DNAT rules you would write yourself.
+
+            In the next step you try one that already works.
             """,
         ),
         Quiz(
-            title="Predict: the endpoints",
+            title="See one work",
+            revision=2,
+            setup=EXAMPLE,
             text="""
-            Before the next step: the Deployment `web` runs 2 Pods labelled `app=web`.
-            You will create a Service that selects `app=web`. How many addresses will
-            its EndpointSlice list?
+            The tutor has created a Deployment `hello` with 2 Pods, a Service `hello` in
+            front of it, and a Pod `client` to test from. Each `hello` Pod answers with its
+            own name.
+
+            Look at both, and note the IPs:
+
+            ```
+            kubectl get pods -l app=hello -o wide
+            kubectl get service hello
+            ```
+
+            Send a few requests to the Service's name. Different Pods answer:
+
+            ```
+            kubectl exec client -- wget -qO- http://hello:8080
+            ```
+
+            Now delete both Pods. The Deployment replaces them. Look again, and send
+            another request:
+
+            ```
+            kubectl delete pod -l app=hello
+            kubectl get pods -l app=hello -o wide
+            kubectl get service hello
+            kubectl exec client -- wget -qO- http://hello:8080
+            ```
+
+            Which IPs changed: those of the `pods`, that of the `service`, or `both`?
             """,
-            answers=["2", "two"],
+            answers=["pods", "the pods", "pod", "pod ips", "the pods'"],
+            hints=["Compare the IP column of the Pods and the CLUSTER-IP of the Service, before and after."],
             explain="""
-            Two: one per Ready Pod the selector matches. Scale the Deployment later and
-            the list follows by itself.
+            Only the Pods'. The client used the same address both times and noticed nothing.
+            That is the whole point of a Service.
             """,
         ),
         Task(
-            title="Expose the Deployment",
+            title="Write a Service for web",
+            revision=2,
             text="""
-            `kubectl expose` creates a Service that uses the Deployment's selector:
+            This is the manifest of the Service `hello` you just used:
 
             ```
-            kubectl expose deployment web --port=80
-            kubectl get service web
-            kubectl describe service web
+            apiVersion: v1
+            kind: Service
+            metadata:
+              name: hello            # the name clients use: http://hello
+            spec:
+              selector:              # which Pods? (no matchLabels, unlike a Deployment)
+                app: hello
+              ports:
+                - port: 8080         # the port clients connect to
+                  targetPort: 80     # the port the container listens on
             ```
 
-            The equivalent YAML is short: `kind: Service`, a `selector`, and a list of
-            `ports`. Look at it with `kubectl get svc web -o yaml`.
+            It doesn't mention the Deployment at all. Only the label connects the two.
+
+            The tutor also created a Deployment `web`, with 2 nginx Pods labelled `app=web`,
+            and nothing in front of it. Write `service.yaml` for it from an empty file, so
+            that clients reach it at `http://web`, on the normal HTTP port.
+
+            ```
+            !${EDITOR:-vi} service.yaml
+            kubectl apply --dry-run=server -f service.yaml
+            kubectl apply -f service.yaml
+            kubectl exec client -- wget -qO- http://web
+            ```
+
+            (`kubectl expose deployment web --port=80` would create the same Service without
+            a file. That is handy for a quick test.)
             """,
             check=check_expose,
-            solution="kubectl expose deployment web --port=80\nsleep 3",
-            hints=["`kubectl expose deployment web --port=80`"],
+            solution="""
+cat > service.yaml <<'EOF'
+apiVersion: v1
+kind: Service
+metadata:
+  name: web
+spec:
+  selector:
+    app: web
+  ports:
+    - port: 80
+      targetPort: 80
+EOF
+kubectl apply -f service.yaml
+sleep 3
+""",
+            hints=[
+                "Three things differ from `hello`: the name, the label, and the port clients use.",
+                "The name in `http://web` is the Service's name. Without a port, `http://` means port 80.",
+                "nginx in the `web` Pods listens on port 80 too, so here `port` and `targetPort` are the same.",
+            ],
         ),
         Quiz(
             title="EndpointSlices",
             text="""
+            The result of the Service's label search is stored in an object of its own, an
+            **EndpointSlice**: the IPs of the matching Pods, right now. A controller in the
+            control plane updates it as Pods come and go.
+
             Find which Pod IPs the Service sends traffic to, and compare them with the Pods:
 
             ```
@@ -294,6 +383,7 @@ sleep 3
         ),
         Task(
             title="Reach the cluster from outside: NodePort",
+            revision=2,
             text=f"""
             A **NodePort** Service additionally opens one port (30000-32767) on **every**
             node and forwards it to the Pods. It is the simplest way in from outside.
@@ -314,11 +404,13 @@ sleep 3
                                          a Ready web Pod
             ```
 
-            Fill in `nodeport.yaml` in your workspace and apply it:
+            Write `nodeport.yaml`: a second Service, named `web-nodeport`, for the same Pods.
+            It should open port {NODE_PORT} on every node. Your `service.yaml` is a good start;
+            these show what to add:
 
             ```
-            !${{EDITOR:-vi}} nodeport.yaml
-            kubectl apply -f nodeport.yaml
+            kubectl explain service.spec.type
+            kubectl explain service.spec.ports.nodePort
             ```
 
             kind nodes are Docker containers whose IPs your host can reach directly:
@@ -330,12 +422,26 @@ sleep 3
             """,
             check=check_nodeport,
             solution=f"""
-sed -i 's/type: TODO .*/type: NodePort/; s/app: TODO .*/app: web/; s/nodePort: TODO .*/nodePort: {NODE_PORT}/' nodeport.yaml
+cat > nodeport.yaml <<'EOF'
+apiVersion: v1
+kind: Service
+metadata:
+  name: web-nodeport
+spec:
+  type: NodePort
+  selector:
+    app: web
+  ports:
+    - port: 80
+      targetPort: 80
+      nodePort: {NODE_PORT}
+EOF
 kubectl apply -f nodeport.yaml
 sleep 3
 """,
             hints=[
-                f"`type: NodePort`, `app: web`, `nodePort: {NODE_PORT}`. Keep the indentation.",
+                "Only three things differ from `service.yaml`: the name, a `type`, and one more number for the port.",
+                f"`type: NodePort` goes directly under `spec`, and `nodePort: {NODE_PORT}` next to `port` and `targetPort`.",
                 f"Any node's IP works, even the control plane: kube-proxy opens the port everywhere.",
             ],
         ),

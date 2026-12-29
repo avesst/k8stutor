@@ -7,9 +7,11 @@ in worker threads. Output goes through a `log` callback instead of print().
 from __future__ import annotations
 
 import json
+import random
 import re
 import shutil
 import threading
+import time
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable
@@ -24,7 +26,7 @@ Log = Callable[[str], None]
 SECTIONS = [
     ("Foundations", ["bigpicture", "cluster", "pods", "manifests", "labels"]),
     ("Running applications", ["deployments", "rollouts", "shop_web"]),
-    ("Networking and configuration", ["services", "config"]),
+    ("Networking and configuration", ["services", "shop_api", "config"]),
     ("Health and resources", ["probes", "resources"]),
     ("Storage and batch work", ["storage", "jobs"]),
     ("Operating the cluster", ["scheduling", "rbac"]),
@@ -80,7 +82,8 @@ class Course:
     # ------------------------------------------------------------ progress
 
     def _load_progress(self) -> dict:
-        p = {"lesson": self.lessons[0].id, "step": {}, "done": {}, "hints": {}, "started": [], "setup_done": []}
+        p = {"lesson": self.lessons[0].id, "step": {}, "done": {}, "hints": {}, "started": [], "setup_done": [],
+             "reviews": {}, "warmed": [], "revisions": {}}
         if self.persist and self.progress_file.exists():
             try:
                 p.update(json.loads(self.progress_file.read_text()))
@@ -143,7 +146,10 @@ class Course:
         return None
 
     def is_done(self, lesson: Lesson, i: int) -> bool:
-        return i in self.p["done"].get(lesson.id, [])
+        if i not in self.p["done"].get(lesson.id, []):
+            return False
+        # The revision that was done is only recorded when it is not the first.
+        return self.p["revisions"].get(f"{lesson.id}:{i}", 1) >= getattr(lesson.steps[i], "revision", 1)
 
     @staticmethod
     def gradable(lesson: Lesson) -> list[int]:
@@ -168,7 +174,52 @@ class Course:
         done = self.p["done"].setdefault(self.lesson.id, [])
         if self.idx not in done:
             done.append(self.idx)
+        if getattr(self.step, "revision", 1) > 1:
+            self.p["revisions"][f"{self.lesson.id}:{self.idx}"] = self.step.revision
         self.save()
+
+    # ------------------------------------------------------------ warm-up questions
+
+    @staticmethod
+    def is_recall(step) -> bool:
+        """Questions that can be asked again later, away from their lesson."""
+        return isinstance(step, Quiz) and step.title.startswith("Recall:") and not callable(step.answers)
+
+    def _review(self, lesson: Lesson, step: Quiz) -> dict:
+        return self.p["reviews"].setdefault(f"{lesson.id}:{step.title}", {"seen": 0, "missed": False})
+
+    def warmup(self, before: Lesson | None = None, n: int = 3) -> list[tuple[Lesson, Quiz]]:
+        """Recall questions the learner has done before, at most one per lesson: missed ones
+        first, then those not seen for the longest time. With `before`, only from the lessons
+        that come before that one."""
+        pool = []
+        for l in self.lessons:
+            if l is before:
+                break
+            for i, s in enumerate(l.steps):
+                if self.is_recall(s) and self.is_done(l, i):
+                    r = self.p["reviews"].get(f"{l.id}:{s.title}", {})
+                    pool.append((not r.get("missed"), r.get("seen", 0), random.random(), l, s))
+        picked: dict[str, tuple[Lesson, Quiz]] = {}
+        for *_, l, s in sorted(pool, key=lambda q: q[:3]):
+            if len(picked) < n:
+                picked.setdefault(l.id, (l, s))
+        return list(picked.values())
+
+    def lesson_warmup(self) -> list[tuple[Lesson, Quiz]]:
+        """The warm-up for the current lesson: once, before the learner has done any of it."""
+        l = self.lesson
+        if l.id in self.p["warmed"] or self.p["done"].get(l.id) or self.step_index(l) > 0:
+            return []
+        self.p["warmed"].append(l.id)
+        self.save()
+        return self.warmup(before=l)
+
+    def answer_review(self, lesson: Lesson, step: Quiz, text: str) -> bool:
+        right = step.is_correct(text, self.kube)
+        self._review(lesson, step).update(seen=int(time.time()), missed=not right)
+        self.save()
+        return right
 
     # ------------------------------------------------------------ navigation (no cluster access)
 
@@ -250,10 +301,16 @@ class Course:
             self._run(l.cleanup, "Lesson cleanup", log)
         if files and not l.workdir:
             shutil.rmtree(self.lesson_dir(l), ignore_errors=True)
-        self._forget_cluster_state(l)
+        # Lessons that share the namespace lost their objects too.
+        for other in self.lessons:
+            if other is l or l.namespace and other.namespace == l.namespace:
+                self._forget_cluster_state(other)
+        if l.id in self.p["warmed"]:
+            self.p["warmed"].remove(l.id)
         self.p["step"][l.id] = 0
         self.p["done"].pop(l.id, None)
-        self.p["hints"] = {k: v for k, v in self.p["hints"].items() if not k.startswith(l.id + ":")}
+        for field in ("hints", "revisions"):
+            self.p[field] = {k: v for k, v in self.p[field].items() if not k.startswith(l.id + ":")}
         self.save()
 
     def forget_all_cluster_state(self):
@@ -286,6 +343,12 @@ class Course:
             right = s.is_correct(text, self.kube)
         except KubeError as e:
             return Outcome(False, f"kubectl error: {e}")
+        if self.is_recall(s):
+            r = self._review(self.lesson, s)
+            r["seen"] = int(time.time())
+            # Only a warm-up clears a miss: a second try right after the first proves little.
+            r["missed"] = r["missed"] or not right
+            self.save()
         if not right:
             help_ = "h for a hint" if self.hints_left() else "x for the solution"
             return Outcome(False, f"`{text}` is not quite right. Try again, or press {help_}.")

@@ -45,6 +45,8 @@ class Task:
     setup: str = ""
     # How long the selftest waits for the check to pass after running the solution.
     timeout: int = 120
+    # Raise it when the exercise changes so much that it should be done again.
+    revision: int = 1
 
 
 @dataclass
@@ -56,6 +58,7 @@ class Quiz:
     explain: str = ""
     hints: list[str] = field(default_factory=list)
     setup: str = ""
+    revision: int = 1  # see Task
 
     @property
     def prompt(self) -> str:

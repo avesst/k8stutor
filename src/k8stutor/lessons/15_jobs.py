@@ -341,7 +341,7 @@ kubectl wait --for=condition=Complete job/heartbeat-test --timeout=90s
         Quiz(
             title="Recall: the other middle layer",
             text="""
-            And a Deployment creates its Pods through which middle layer?
+            A Deployment also creates its Pods through a middle layer. Which kind of object?
             """,
             answers=["replicaset", "replicasets", "rs", "replica set", "a replicaset"],
             explain="""

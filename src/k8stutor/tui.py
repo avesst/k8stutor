@@ -126,8 +126,17 @@ class Fence(MarkdownFence):
         return content if language == "diagram" else WrappedCode(content.plain, content.spans)
 
 
+class Paragraph(TextualMarkdown.BLOCKS["paragraph_open"]):
+    """A paragraph that can be coloured as a verdict when it starts with a check mark or cross."""
+
+    def build_from_token(self, token):
+        super().build_from_token(token)
+        self.set_class(token.content.startswith("✔"), "right")
+        self.set_class(token.content.startswith("✘"), "wrong")
+
+
 class Markdown(TextualMarkdown):
-    BLOCKS = {**TextualMarkdown.BLOCKS, "fence": Fence, "code_block": Fence}
+    BLOCKS = {**TextualMarkdown.BLOCKS, "fence": Fence, "code_block": Fence, "paragraph_open": Paragraph}
 
 
 # ---------------------------------------------------------------- confirm dialog
@@ -147,6 +156,68 @@ class Confirm(ModalScreen[bool]):
 
     def action_answer(self, value: bool):
         self.dismiss(value)
+
+
+# ---------------------------------------------------------------- warm-up
+
+
+class WarmupScreen(ModalScreen):
+    """A few recall questions from earlier lessons, one try each."""
+
+    BINDINGS = [Binding("escape", "dismiss", "Skip")]
+
+    def __init__(self, questions: list[tuple[Lesson, Quiz]]):
+        super().__init__()
+        self.questions = questions
+        self.i = 0
+        self.right = 0
+        self.answered = False
+
+    def compose(self) -> ComposeResult:
+        with Vertical(id="warmup-box"):
+            with VerticalScroll(id="warmup-scroll", can_focus=False):
+                yield Markdown(id="warmup-question")
+                yield Markdown(id="warmup-feedback")
+            yield Input(id="warmup-input", placeholder="Type your answer and press Enter")
+
+    def on_mount(self):
+        self.query_one("#warmup-box").border_subtitle = "Esc: skip"
+        self.show_question()
+
+    def show_question(self):
+        lesson, quiz = self.questions[self.i]
+        self.answered = False
+        self.query_one("#warmup-box").border_title = (
+            f"WARM-UP {self.i + 1}/{len(self.questions)} · from lesson {lesson.number}: {lesson.title}")
+        self.query_one("#warmup-question", Markdown).update(textwrap.dedent(quiz.text).strip("\n"))
+        self.query_one("#warmup-feedback", Markdown).update("")
+        inp = self.query_one("#warmup-input", Input)
+        inp.value = ""
+        inp.placeholder = "Type your answer and press Enter"
+        inp.focus()
+
+    @on(Input.Submitted, "#warmup-input")
+    def submitted(self, event: Input.Submitted):
+        event.stop()
+        if self.answered:
+            self.i += 1
+            if self.i < len(self.questions):
+                self.show_question()
+            else:
+                self.app.notify(f"Warm-up done: {self.right} of {len(self.questions)} right.")
+                self.dismiss()
+            return
+        text = event.value.strip()
+        if not text:
+            return
+        lesson, quiz = self.questions[self.i]
+        right = self.app.course.answer_review(lesson, quiz, text)
+        self.right += right
+        self.answered = True
+        head = "✔ **Correct.**" if right else f"✘ **Not quite.**\n\nThe answer is **{quiz.answers[0]}**. This one comes back in a later warm-up."
+        self.query_one("#warmup-feedback", Markdown).update(f"---\n\n{head}\n\n{textwrap.dedent(quiz.explain).strip()}")
+        event.input.value = ""
+        event.input.placeholder = "Press Enter to continue"
 
 
 # ---------------------------------------------------------------- concept map
@@ -350,6 +421,7 @@ class Dashboard(Screen):
     BINDINGS = [
         Binding("enter", "open", "Open lesson", show=True),
         Binding("r", "reset", "Reset lesson"),
+        Binding("w", "warmup", "Warm-up"),
         Binding("m", "map", "Concept map"),
         Binding("u", "cluster_up", "Create cluster"),
         Binding("q", "app.quit", "Quit"),
@@ -452,6 +524,13 @@ class Dashboard(Screen):
             return not getattr(self, "cluster_ok", True)
         return True
 
+    def action_warmup(self):
+        questions = self.course.warmup(n=5)
+        if questions:
+            self.app.push_screen(WarmupScreen(questions))
+        else:
+            self.notify("Nothing to repeat yet. Warm-ups use the recall questions of lessons you have done.")
+
     def _selected(self) -> Lesson | None:
         ol = self.query_one("#outline", OptionList)
         if ol.highlighted is None:
@@ -549,6 +628,7 @@ class LessonScreen(Screen):
     def __init__(self, cleanup: Lesson | None = None):
         super().__init__()
         self.pending_cleanup = cleanup
+        self.preparing: tuple[str, int] | None = None
         self.busy: str | None = None
         self.result: Outcome | None = None
         self.show_solution: str | None = None
@@ -723,6 +803,7 @@ class LessonScreen(Screen):
 
     @work(thread=True, group="prepare")
     def prepare(self):
+        self.preparing = (self.course.lesson.id, self.course.idx)
         self.app.call_from_thread(self._set_busy, "Preparing the cluster for this step...")
         try:
             if self.pending_cleanup:
@@ -737,8 +818,10 @@ class LessonScreen(Screen):
     def _prepared(self):
         self.busy = None
         self.render_feedback()
-        # The learner may have moved on while setup ran.
-        if self.course.needs_prepare():
+        # The learner may have moved on while setup ran. A setup that failed is not retried
+        # until the step is opened again.
+        c = self.course
+        if (c.lesson.id, c.idx) != self.preparing and c.needs_prepare():
             self.prepare()
 
     def _guard(self) -> bool:
@@ -1192,6 +1275,8 @@ Screen { background: $background; }
 #feedback.bad { border: round $error; }
 #feedback.hint { border: round $secondary; }
 #feedback.busy { border: round $warning; }
+#feedback Paragraph.right, #warmup-feedback Paragraph.right { color: $text-success; }
+#feedback Paragraph.wrong, #warmup-feedback Paragraph.wrong { color: $text-error; }
 #livebox { width: 2fr; max-width: 60; border: round $primary-darken-1; border-title-color: $text-muted; padding: 0 1; }
 #output { height: 40%; min-height: 8; border-top: solid $panel-lighten-1; border-title-color: $text-muted; display: none; padding: 0 1; }
 #output:focus { border-top: solid $accent; }
@@ -1203,6 +1288,9 @@ AskScreen { align: center middle; }
 #ask-box { width: 90%; max-width: 110; height: 85%; border: round $accent; background: $surface; padding: 0 1; }
 #ask-log { height: 1fr; }
 #ask-log Markdown { margin: 0; }
+WarmupScreen { align: center middle; }
+#warmup-box { width: 90%; max-width: 90; height: 24; border: round $accent; background: $surface; padding: 1 2 0 2; }
+#warmup-scroll { height: 1fr; }
 Fence.wrap { overflow: hidden; }
 Fence.wrap > Label { width: 1fr; }
 .ask-question { margin: 1 0; color: $accent; text-style: bold; }
@@ -1228,6 +1316,9 @@ class TutorApp(App):
     def open_lesson(self, lesson: Lesson):
         old = self.course.select_lesson(lesson)
         self.push_screen(LessonScreen(cleanup=old))
+        # The lesson is prepared behind the warm-up.
+        if questions := self.course.lesson_warmup():
+            self.push_screen(WarmupScreen(questions))
 
 
 def run():

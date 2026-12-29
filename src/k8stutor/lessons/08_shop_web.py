@@ -1,44 +1,14 @@
 from k8stutor.kube import dig
-from k8stutor.lesson import (
-    Lesson, Page, Quiz, Task, container, fail, labels, require, require_applied, require_deployment_ready,
-)
+from k8stutor.lesson import Lesson, Page, Quiz, Task, fail
+from k8stutor.shop import WEB_YAML, require_tier, write_file
 
-IMAGE = "nginx:1.27-alpine"
-
-WEB_SOLUTION = """
-cat > web.yaml <<'EOF'
-apiVersion: apps/v1
-kind: Deployment
-metadata:
-  name: web
-spec:
-  replicas: 4
-  selector:
-    matchLabels:
-      app: shop
-      tier: web
-  strategy:
-    rollingUpdate:
-      maxSurge: 1
-      maxUnavailable: 0
-  template:
-    metadata:
-      labels:
-        app: shop
-        tier: web
-    spec:
-      containers:
-        - name: nginx
-          image: nginx:1.27-alpine
-          ports:
-            - containerPort: 80
-EOF
-kubectl apply -f web.yaml
+WEB_SOLUTION = write_file("web.yaml", WEB_YAML) + """kubectl apply -f web.yaml
 kubectl rollout status deployment/web --timeout=120s
 """
 
 # Scaling first leaves three old Pods running; the bad image then adds one that never starts.
 BREAK = """
+kubectl get deployment web >/dev/null 2>&1 || { echo "Deployment web does not exist yet. Finish the previous step first, then come back."; exit 1; }
 kubectl scale deployment/web --replicas=3
 kubectl rollout status deployment/web --timeout=60s
 kubectl set image deployment/web '*=nginx:1.27-alpnie'
@@ -52,18 +22,9 @@ def max_unavailable(d: dict) -> int:
 
 
 def require_web(k) -> dict:
-    d = require(k, "deployment", "web")
-    require_applied(d, "web.yaml")
-    image = container(d)["image"]
-    if image != IMAGE:
-        fail(f"Deployment `web` uses image `{image}`; it should use `{IMAGE}`.")
-    got = labels(d["spec"]["template"])
-    if got.get("app") != "shop" or got.get("tier") != "web":
-        fail(f"The Pods get the labels `{got}`; they should have `app=shop` and `tier=web`. "
-             "A selector cannot be changed later: if apply refuses, delete the Deployment first.")
+    d = require_tier(k, "web", "web.yaml", 4)
     if dig(d, "spec.strategy.type") != "RollingUpdate":
         fail("Deployment `web` replaces all Pods at once during an update. Use the RollingUpdate strategy.")
-    require_deployment_ready(k, "web", replicas=4)
     if max_unavailable(d) > 0:
         fail(f"During an update, {max_unavailable(d)} of the 4 Pods may be missing. The shop needs all 4: "
              "look at `kubectl explain deployment.spec.strategy.rollingUpdate`.")
@@ -192,7 +153,7 @@ LESSON = Lesson(
             copies, because scaling is not part of a revision. The file covers both.
 
             Nothing can reach the shop yet: its Pods have IP addresses, but those change.
-            That is the subject of lesson @n:services@.
+            That is the subject of lesson @n:services@, and part 2 follows right after it.
             """,
         ),
         Quiz(
