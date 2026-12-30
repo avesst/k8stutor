@@ -55,7 +55,7 @@ def check_one_unready(k):
             fail("The broken Pod restarted. That would be liveness, not readiness: did you change the probes?")
     n = ready_endpoints(k, "web")
     if n != 1:
-        fail(f"Service `web` still lists {n} ready endpoints; wait a few seconds and check again.")
+        fail(f"Service `web` has {n} ready endpoints, not 1; wait a few seconds and check again.")
     return "One Pod is running but not Ready, and the Service stopped sending it traffic."
 
 
@@ -203,8 +203,8 @@ LESSON = Lesson(
               row, the kubelet **kills and restarts** the container. Compare it to
               systemd's `WatchdogSec=`.
             - **readinessProbe**: "may it receive traffic?" If it fails, the Pod stays
-              running but is **removed from Service endpoints** (lesson @n:services@) until it
-              passes again. Nothing is restarted.
+              running but is **marked not ready** in the Service's EndpointSlice (lesson
+              @n:services@), and gets no traffic until it passes again. Nothing is restarted.
             - **startupProbe**: "has it finished starting?" Liveness and readiness are
               paused until it passes once. Use it for slow starters, so that liveness
               does not kill them during boot.
@@ -217,9 +217,9 @@ LESSON = Lesson(
                    ▼                  ▼                  ▼
              startupProbe       livenessProbe      readinessProbe
              "booted yet?"      "still alive?"     "may it serve?"
-             until it passes,   fails N times:     fails: removed
-             the other two      container is       from Service
-             are paused         restarted          endpoints, no
+             until it passes,   fails N times:     fails: marked
+             the other two      container is       not ready, no
+             are paused         restarted          traffic, no
                                 (RESTARTS +1)      restart
             ```
 
@@ -341,7 +341,13 @@ LESSON = Lesson(
 
             ```
             kubectl get endpointslices -l kubernetes.io/service-name=web
+            kubectl get endpointslices -l kubernetes.io/service-name=web -o yaml
             ```
+
+            The table still lists both IPs, because an unready Pod stays in the
+            EndpointSlice. The YAML shows the difference: each address has
+            `conditions`, and the broken Pod's say `ready: false`. kube-proxy reads
+            that and sends it no traffic.
             """,
             check=check_one_unready,
             solution="""
@@ -479,7 +485,7 @@ kubectl rollout status deployment/api --timeout=90s
             ```diagram
              kubelet runs readinessProbe ──▶ Pod condition Ready=True/False
                                                     │
-                          EndpointSlice lists only Ready Pods ──▶ Service traffic  (lesson @n:services@)
+                          EndpointSlice marks which are ready ──▶ Service traffic  (lesson @n:services@)
                           Deployment waits for Ready during a rollout             (lesson @n:rollouts@)
 
              kubelet runs livenessProbe ──fails──▶ kubelet restarts the container
@@ -501,14 +507,14 @@ kubectl rollout status deployment/api --timeout=90s
             """,
         ),
         Quiz(
-            title="Recall: where it disappears",
+            title="Recall: where readiness is recorded",
             text="""
-            A Pod's readiness probe fails. From which kind of object does its IP
-            disappear?
+            A Pod's readiness probe fails. In which kind of object does kube-proxy
+            read that the Pod should get no traffic?
             """,
             answers=["endpointslice", "endpointslices", "endpoint slice", "endpoints"],
             explain="""
-            The EndpointSlice; so the Service stops sending it traffic.
+            The EndpointSlice. The Pod's IP stays listed there, but with `ready: false`.
             """,
         ),
     ],

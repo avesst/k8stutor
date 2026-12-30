@@ -88,7 +88,7 @@ MAP = r"""
    CronJob ━━━━▶ Job ━━━━━━━━━━▶ Pod
    HorizontalPodAutoscaler ──▶ Deployment         reads metrics-server, sets replicas
 
-   Service ┄┄▶ Pod                its EndpointSlice lists the Ready Pods (probes)
+   Service ┄┄▶ Pod                its EndpointSlice marks the Ready Pods (probes)
    Gateway ◀── HTTPRoute ──▶ Service
    NetworkPolicy ┄┄▶ Pod          which traffic may reach the Pods
 

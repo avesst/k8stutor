@@ -267,8 +267,9 @@ kubectl rollout status deployment/web --timeout=120s""",
                  `kubectl logs --previous`.
                - `Running` but not Ready: the readiness probe fails (lesson @n:probes@).
             3. **Service unreachable?** `kubectl get endpointslices`. No endpoints
-               means the selector and labels do not match, or the Pods are not
-               Ready. Endpoints but connection refused means a wrong `targetPort`.
+               means the selector and labels do not match. Endpoints but connection
+               refused means a wrong `targetPort`, or that no Pod is Ready: unready
+               Pods are listed too, so check the READY column of `kubectl get pods`.
             4. **Still unclear?** Test from inside with a toolbox Pod, or attach a
                debug container: `kubectl debug -it <pod> --image=busybox:1.37
                --target=<container>`.

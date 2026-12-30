@@ -315,12 +315,12 @@ sleep 3
             How many ready endpoints does Service `web` have?
             """,
             answers=endpoint_count,
-            hints=["Count the IPs in the ENDPOINTS column."],
+            hints=["All `web` Pods are Ready, so count the IPs in the ENDPOINTS column."],
             explain="""
             Scale the Deployment and the list follows. A Pod that is not Ready (lesson @n:probes@)
-            is taken out of the list, so it gets no traffic. This is the first thing to
-            check when "the Service does not work": no endpoints means the selector
-            matches no Ready Pods.
+            stays in the list but is marked as not ready, so it gets no traffic. This is
+            the first thing to check when "the Service does not work": an empty list
+            means the selector matches no Pods.
             """,
         ),
         Quiz(
@@ -476,9 +476,9 @@ sleep 3
             program:
 
             ```diagram
-             Service web ┄┄selects app=web┄┄▶ Pods (only the Ready ones)
+             Service web ┄┄selects app=web┄┄▶ Pods
                   │                              │
-                  │ EndpointSlice controller writes their IPs into
+                  │ EndpointSlice controller writes their IPs, and which are ready, into
                   │                              ▼
                   │                       EndpointSlice web-xxxxx ── read by kube-proxy,
                   │                                                  which writes iptables
