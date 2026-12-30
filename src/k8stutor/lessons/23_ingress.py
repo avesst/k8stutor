@@ -1,17 +1,9 @@
 from k8stutor.kube import dig
-from k8stutor.lesson import Lesson, Page, Quiz, Task, fail, pod_ready, require
+from k8stutor.gateway import EG_NS, EG_VERSION, INSTALL, UNINSTALL, require_gateway, route_ok
+from k8stutor.lesson import Lesson, Page, Quiz, Task, fail
+from k8stutor.shop import write_file
 
 NS = "ingress"
-EG_VERSION = "v1.9.3"
-EG_URL = f"https://github.com/envoyproxy/gateway/releases/download/{EG_VERSION}/install.yaml"
-EG_NS = "envoy-gateway-system"
-
-
-def cond(obj, ctype):
-    for c in dig(obj, "status.conditions", []):
-        if c["type"] == ctype:
-            return c
-    return None
 
 
 def gateway_class_controller(k):
@@ -20,41 +12,12 @@ def gateway_class_controller(k):
 
 
 def check_gateway(k):
-    gw = require(k, "gateway", "web", what="Gateway")
-    if dig(gw, "spec.gatewayClassName") != "eg":
-        fail(f"Gateway `web` uses class `{dig(gw, 'spec.gatewayClassName')}`; it should use `eg`.")
-    listeners = dig(gw, "spec.listeners", [])
-    if not any(l.get("protocol") == "HTTP" and l.get("port") == 80 for l in listeners):
-        fail("Gateway `web` needs a listener with `protocol: HTTP` and `port: 80`.")
-    c = cond(gw, "Accepted")
-    if not c or c["status"] != "True":
-        msg = c.get("message", "") if c else "no status yet; the controller may still be working"
-        fail(f"Gateway `web` is not accepted by the controller: {msg}")
-    pods = k.list("pods", ns=EG_NS, selector=f"gateway.envoyproxy.io/owning-gateway-name=web,"
-                                              f"gateway.envoyproxy.io/owning-gateway-namespace={NS}")
-    if not pods:
-        fail("The controller has not started an Envoy proxy for Gateway `web` yet. Check again in a few seconds.")
-    if not any(pod_ready(p) for p in pods):
-        fail(f"The Envoy proxy Pod for Gateway `web` is not ready yet (`kubectl get pods -n {EG_NS}`).")
+    require_gateway(k, NS, "web")
     return "Gateway `web` is accepted, and an Envoy proxy is running for it."
 
 
-def route_ok(k, name):
-    rt = require(k, "httproute", name, what="HTTPRoute")
-    parents = dig(rt, "spec.parentRefs", [])
-    if not any(p.get("name") == "web" for p in parents):
-        fail(f"HTTPRoute `{name}` is not attached to Gateway `web` (`parentRefs`).")
-    for ps in dig(rt, "status.parents", []):
-        for c in ps.get("conditions", []):
-            if c["type"] in ("Accepted", "ResolvedRefs") and c["status"] != "True":
-                fail(f"HTTPRoute `{name}`: {c['type']} is False: {c.get('message', '')}")
-    if not dig(rt, "status.parents"):
-        fail(f"HTTPRoute `{name}` has no status yet; the controller has not processed it. Check again shortly.")
-    return rt
-
-
 def check_route(k):
-    rt = route_ok(k, "shop")
+    rt = route_ok(k, "shop", "web")
     if "shop.example.test" not in dig(rt, "spec.hostnames", []):
         fail("HTTPRoute `shop` should list `shop.example.test` under `hostnames`.")
     backends = [b for r in dig(rt, "spec.rules", []) for b in r.get("backendRefs", [])]
@@ -64,7 +27,7 @@ def check_route(k):
 
 
 def check_canary(k):
-    rt = route_ok(k, "shop")
+    rt = route_ok(k, "shop", "web")
     weights = {b.get("name"): b.get("weight", 1) for r in dig(rt, "spec.rules", []) for b in r.get("backendRefs", [])}
     if "green" not in weights:
         fail("HTTPRoute `shop` does not send anything to `green` yet. Add a second backendRef.")
@@ -102,37 +65,7 @@ spec:
 """
 
 
-SETUP = f"""
-echo "Installing Envoy Gateway {EG_VERSION} (a Gateway API controller)..."
-kubectl apply --server-side --force-conflicts -f {EG_URL} >/dev/null
-kubectl wait --for=condition=Available -n {EG_NS} deployment/envoy-gateway --timeout=240s
-kubectl apply -f - <<'EOF'
-# Tell Envoy Gateway to expose proxies as NodePort Services:
-# kind has no cloud load balancer to hand out external IPs.
-apiVersion: gateway.envoyproxy.io/v1alpha1
-kind: EnvoyProxy
-metadata:
-  name: nodeport
-  namespace: {EG_NS}
-spec:
-  provider:
-    type: Kubernetes
-    kubernetes:
-      envoyService:
-        type: NodePort
----
-apiVersion: gateway.networking.k8s.io/v1
-kind: GatewayClass
-metadata:
-  name: eg
-spec:
-  controllerName: gateway.envoyproxy.io/gatewayclass-controller
-  parametersRef:
-    group: gateway.envoyproxy.io
-    kind: EnvoyProxy
-    name: nodeport
-    namespace: {EG_NS}
-EOF
+SETUP = INSTALL + f"""
 kubectl apply -n {NS} -f - <<'EOF'
 {backend("blue")}
 ---
@@ -144,41 +77,66 @@ kubectl rollout status -n {NS} deployment/green --timeout=120s
 
 CLEANUP = f"""
 kubectl delete httproute,gateway -n {NS} --all --ignore-not-found --timeout=60s 2>/dev/null || true
-kubectl delete gatewayclass eg --ignore-not-found --timeout=60s 2>/dev/null \\
-  || kubectl patch gatewayclass eg --type=merge -p '{{"metadata":{{"finalizers":null}}}}' 2>/dev/null || true
-kubectl delete -f {EG_URL} --ignore-not-found --timeout=180s >/dev/null 2>&1 || true
-"""
+""" + UNINSTALL
 
 GATEWAY_YAML = """
-# A Gateway: one entry point (an Envoy proxy) with one HTTP listener.
-# Fill in the TODOs, then: kubectl apply -f gateway.yaml
 apiVersion: gateway.networking.k8s.io/v1
 kind: Gateway
 metadata:
   name: web
 spec:
-  gatewayClassName: TODO     # which GatewayClass? see: kubectl get gatewayclass
+  gatewayClassName: eg
   listeners:
     - name: http
       protocol: HTTP
-      port: TODO             # plain HTTP port
+      port: 80
+"""
+
+DEMO = f"""
+kubectl apply -n {NS} -f - <<'EOF'
+apiVersion: gateway.networking.k8s.io/v1
+kind: Gateway
+metadata:
+  name: demo
+spec:
+  gatewayClassName: eg
+  listeners:
+    - name: http
+      protocol: HTTP
+      port: 80
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: demo
+spec:
+  parentRefs:
+    - name: demo
+  hostnames:
+    - demo.example.test
+  rules:
+    - backendRefs:
+        - name: green
+          port: 80
+EOF
+kubectl wait -n {NS} --for=condition=Programmed gateway/demo --timeout=120s || true
+sel="gateway.envoyproxy.io/owning-gateway-name=demo"
+kubectl wait -n {EG_NS} --for=condition=Ready pod -l "$sel" --timeout=180s
 """
 
 ROUTE_YAML = """
-# An HTTPRoute: requests for shop.example.test go to Service blue.
-# Fill in the TODOs, then: kubectl apply -f route.yaml
 apiVersion: gateway.networking.k8s.io/v1
 kind: HTTPRoute
 metadata:
   name: shop
 spec:
   parentRefs:
-    - name: TODO             # the Gateway to attach to
+    - name: web
   hostnames:
     - shop.example.test
   rules:
     - backendRefs:
-        - name: TODO         # the Service to send traffic to
+        - name: blue
           port: 80
 """
 
@@ -215,7 +173,7 @@ LESSON = Lesson(
     namespace=NS,
     setup=SETUP,
     cleanup=CLEANUP,
-    files={"gateway.yaml": GATEWAY_YAML, "route.yaml": ROUTE_YAML},
+    revision=2,
     steps=[
         Page(
             title="From Services to HTTP routing",
@@ -289,39 +247,84 @@ LESSON = Lesson(
             an ordinary Deployment: `kubectl get pods -n {EG_NS}`.
             """,
         ),
+        Quiz(
+            title="See one work",
+            setup=DEMO,
+            text=f"""
+            The tutor has created a Gateway `demo` and an HTTPRoute `demo`. Read them:
+
+            ```
+            kind: Gateway
+            metadata:
+              name: demo
+            spec:
+              gatewayClassName: eg          # who runs it
+              listeners:                    # where it listens
+                - name: http
+                  protocol: HTTP
+                  port: 80
+            ---
+            kind: HTTPRoute
+            metadata:
+              name: demo
+            spec:
+              parentRefs:                   # which Gateway it belongs to
+                - name: demo
+              hostnames:                    # which requests it is about
+                - demo.example.test
+              rules:
+                - backendRefs:              # which Service gets them
+                    - name: green
+                      port: 80
+            ```
+
+            Now call it from your own shell. kind's nodes are containers on your machine, and
+            the proxy has a NodePort on each of them:
+
+            ```
+            kubectl get nodes -o wide                 # INTERNAL-IP of any node
+            kubectl get svc -n {EG_NS}                # envoy-ingress-demo-...: 80:<node-port>
+            !curl -H 'Host: demo.example.test' http://<node-ip>:<node-port>/
+            ```
+
+            What does it answer?
+            """,
+            answers=["hello from green"],
+            hints=["The node port is the number after `80:` in the PORT(S) column."],
+            explain="""
+            `hello from green`. Try it without `-H`, too: the proxy doesn't know the host
+            name then, and answers with a 404. All the sites can share one address, because
+            the name in the request decides.
+            """,
+        ),
         Task(
             title="Create a Gateway",
             text=f"""
-            Fill in `gateway.yaml` (class `eg`, HTTP on port 80) and apply it:
+            Write `gateway.yaml`: a Gateway named `web`, of the class `eg`, that listens for
+            HTTP on port 80. Apply it, and watch what the controller does:
 
             ```
-            !${{EDITOR:-vi}} gateway.yaml
-            kubectl apply -f gateway.yaml
             kubectl get gateway web
             kubectl get pods,svc -n {EG_NS}
             ```
 
-            Watch the controller react: for each Gateway, it starts an Envoy proxy
-            Deployment and a Service in `{EG_NS}`. That is a reconciliation loop
-            (lesson @n:bigpicture@) at work.
+            For each Gateway it starts an Envoy proxy and a Service in `{EG_NS}`. That is a
+            reconciliation loop (lesson @n:bigpicture@) at work.
             """,
             check=check_gateway,
             timeout=180,
-            solution="""
-sed -i 's/gatewayClassName: TODO .*/gatewayClassName: eg/; s/port: TODO .*/port: 80/' gateway.yaml
-kubectl apply -f gateway.yaml
-""",
+            solution=write_file("gateway.yaml", GATEWAY_YAML) + "kubectl apply -f gateway.yaml",
             hints=[
-                "`gatewayClassName: eg` and `port: 80`.",
+                "The Gateway `demo` has everything you need, except the `apiVersion`: `kubectl explain gateway`.",
                 "If the Gateway is not accepted, `kubectl describe gateway web` shows the conditions and their messages.",
             ],
         ),
         Task(
             title="Route a hostname",
             text="""
-            A Gateway on its own routes nothing. Fill in `route.yaml` so that requests
-            for `shop.example.test` go to Service `blue`, and attach the route to
-            Gateway `web`:
+            A Gateway on its own routes nothing. Write `route.yaml`: an HTTPRoute named
+            `shop` that sends requests for `shop.example.test` to the Service `blue`, through
+            your Gateway `web`.
 
             ```
             kubectl apply -f route.yaml
@@ -341,12 +344,9 @@ kubectl apply -f gateway.yaml
             """,
             check=check_route,
             timeout=120,
-            solution="""
-sed -i '0,/- name: TODO/s//- name: web/; 0,/- name: TODO/s//- name: blue/' route.yaml
-kubectl apply -f route.yaml
-""",
+            solution=write_file("route.yaml", ROUTE_YAML) + "kubectl apply -f route.yaml",
             hints=[
-                "`parentRefs` gets `- name: web`; `backendRefs` gets `- name: blue`.",
+                "The three parts are `parentRefs`, `hostnames` and `rules`, as in the HTTPRoute `demo`.",
             ],
         ),
         Quiz(

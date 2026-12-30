@@ -5,6 +5,7 @@ from k8stutor.lesson import (
     Lesson, Page, Quiz, Task, container, fail, pod_state, pods_for, require,
     require_deployment_ready, require_pod_ready,
 )
+from k8stutor.shop import write_file
 
 _SUFFIX = {
     "": 1, "m": 1e-3, "k": 1e3, "M": 1e6, "G": 1e9, "T": 1e12,
@@ -94,8 +95,26 @@ def check_quota(k):
     return "The namespace now has a budget. See it with `kubectl describe quota compute`."
 
 
+DEMO = """
+kubectl apply -f - >/dev/null <<'EOF'
+apiVersion: v1
+kind: Pod
+metadata:
+  name: demo
+spec:
+  containers:
+    - name: app
+      image: busybox:1.37
+      # Burns as much CPU as it is allowed to.
+      command: ["sh", "-c", "while :; do :; done"]
+      resources:
+        requests: {cpu: 50m, memory: 32Mi}
+        limits: {cpu: 100m, memory: 64Mi}
+EOF
+kubectl wait --for=condition=Ready pod/demo --timeout=120s >/dev/null
+"""
+
 LIMITED_YAML = """
-# Fill in the four TODOs, then: kubectl apply -f limited.yaml
 apiVersion: v1
 kind: Pod
 metadata:
@@ -104,14 +123,14 @@ spec:
   containers:
     - name: app
       image: busybox:1.37
-      command: ["sleep", "3600"]
+      command: ["sleep", "infinity"]
       resources:
-        requests:          # what the scheduler reserves on a node
-          cpu: TODO        # 100m  (= 0.1 CPU)
-          memory: TODO     # 64Mi
-        limits:            # the cgroup ceiling
-          cpu: TODO        # 200m
-          memory: TODO     # 128Mi
+        requests:
+          cpu: 100m
+          memory: 64Mi
+        limits:
+          cpu: 200m
+          memory: 128Mi
 """
 
 GREEDY_YAML = """
@@ -160,7 +179,8 @@ LESSON = Lesson(
     title="Requests, limits and QoS",
     summary="how CPU and memory are reserved and capped",
     namespace="resources",
-    files={"limited.yaml": LIMITED_YAML, "greedy.yaml": GREEDY_YAML},
+    files={"greedy.yaml": GREEDY_YAML},
+    revision=2,
     steps=[
         Page(
             title="Requests and limits",
@@ -200,28 +220,65 @@ LESSON = Lesson(
             suffixes: `Mi`/`Gi` are powers of two, `M`/`G` are powers of ten.
             """,
         ),
-        Task(
-            title="Set requests and limits",
+        Quiz(
+            title="See one work",
+            setup=DEMO,
             text="""
-            Fill in `limited.yaml`: request `100m` CPU and `64Mi` memory, limit to `200m`
-            CPU and `128Mi` memory. Then apply it and look at the result:
+            Pod `demo` runs an endless loop that would use a whole CPU if it could. Look at
+            what it asks for and what it may use:
 
             ```
-            !${EDITOR:-vi} limited.yaml
-            kubectl apply -f limited.yaml
-            kubectl describe pod limited
+            kubectl get pod demo -o jsonpath='{.spec.containers[0].resources}{"\\n"}'
             ```
+
+            The kernel counts every time it had to stop the process because its share for
+            this period was used up. Run this twice, a few seconds apart:
+
+            ```
+            kubectl exec demo -- grep -E 'nr_periods|nr_throttled' /sys/fs/cgroup/cpu.stat
+            ```
+
+            Does the kernel hold this Pod to its `request` or to its `limit`?
+            """,
+            answers=["limit", "the limit", "limits", "its limit"],
+            hints=["The request is a minimum: what the Pod is sure to get. The other one is a maximum."],
+            explain="""
+            The limit. `nr_throttled` keeps growing: the process is paused in nearly every
+            period, but it is never killed. The request plays no part here, because the
+            scheduler has already used it to pick a node.
+            """,
+        ),
+        Task(
+            title="Write a Pod with limits",
+            text="""
+            This is the container of `demo`. `resources` sits next to `image`:
+
+            ```
+            containers:
+              - name: app
+                image: busybox:1.37
+                command: ["sh", "-c", "while :; do :; done"]
+                resources:
+                  requests:            # what the scheduler reserves on a node
+                    cpu: 50m           # 0.05 CPU
+                    memory: 32Mi
+                  limits:              # the ceiling, enforced by the kernel
+                    cpu: 100m
+                    memory: 64Mi
+            ```
+
+            Write `limited.yaml`: a Pod `limited` with one `busybox:1.37` container that runs
+            `sleep infinity`.
+
+            - It is sure to get a tenth of a CPU and 64Mi of memory.
+            - It can never use more than a fifth of a CPU, or more than 128Mi.
             """,
             check=check_limited,
-            solution="""
-sed -i '0,/cpu: TODO/s//cpu: 100m/; 0,/memory: TODO/s//memory: 64Mi/' limited.yaml
-sed -i '0,/cpu: TODO/s//cpu: 200m/; 0,/memory: TODO/s//memory: 128Mi/' limited.yaml
-kubectl apply -f limited.yaml
-kubectl wait --for=condition=Ready pod/limited --timeout=90s
-""",
+            solution=write_file("limited.yaml", LIMITED_YAML) + "kubectl apply -f limited.yaml\nkubectl wait --for=condition=Ready pod/limited --timeout=90s",
             hints=[
-                "Replace each `TODO` with the value in the comment next to it, for example `cpu: 100m`.",
-                "Pod resources cannot be changed freely after creation. If `apply` complains, `kubectl delete pod limited` first.",
+                "\"Sure to get\" is a request, \"never more than\" is a limit.",
+                "1 CPU is `1000m`, so a tenth is `100m`.",
+                "If `apply` complains about a Pod that already exists, `kubectl delete pod limited` first.",
             ],
         ),
         Quiz(

@@ -273,6 +273,16 @@ kubectl rollout status deployment/web --timeout=120s""",
                debug container: `kubectl debug -it <pod> --image=busybox:1.37
                --target=<container>`.
 
+            And if none of that fits, the cause may be one of these:
+
+            - No Pods at all: look at the events of the ReplicaSet. A Pod Security rule or a
+              quota may have refused them (lesson @n:podsecurity@).
+            - A connection that times out instead of being refused: a NetworkPolicy (lesson
+              @n:netpol@).
+            - Your change disappears again, or never arrives: GitOps (lesson @n:gitops@).
+            - `Pending` without any event, or a node that is `NotReady`: the cluster itself
+              (lesson @n:nodes@).
+
             ```diagram
              get all ──▶ describe ──▶ events ──▶ logs ──▶ endpoints
              what       spec and     what the   what the  does the

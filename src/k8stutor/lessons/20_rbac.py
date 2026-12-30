@@ -1,6 +1,7 @@
 import json
 
 from k8stutor.lesson import Lesson, Page, Quiz, Task, fail, pod_spec, require, require_pod_ready
+from k8stutor.shop import write_file
 
 NS = "rbac"
 SA = f"system:serviceaccount:{NS}:viewer"
@@ -85,27 +86,23 @@ API_CALL = (
 )
 
 ROLE_YAML = """
-# A Role: a set of permissions inside one namespace.
-# Fill in the TODOs, then: kubectl apply -f role.yaml
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
 metadata:
   name: pod-reader
 rules:
-  - apiGroups: [""]          # "" is the core group (pods, services, configmaps...)
-    resources: [TODO]        # which resource type?
-    verbs: [TODO]            # read-only: three verbs
+  - apiGroups: [""]
+    resources: ["pods"]
+    verbs: ["get", "list", "watch"]
 """
 
 CLIENT_YAML = """
-# A Pod that runs with the identity of a ServiceAccount.
-# Fill in the TODO, then: kubectl apply -f client.yaml
 apiVersion: v1
 kind: Pod
 metadata:
   name: client
 spec:
-  serviceAccountName: TODO
+  serviceAccountName: viewer
   containers:
     - name: client
       image: busybox:1.37
@@ -116,7 +113,6 @@ LESSON = Lesson(
     title="ServiceAccounts and RBAC",
     summary="who may do what in the API",
     namespace=NS,
-    files={"role.yaml": ROLE_YAML, "client.yaml": CLIENT_YAML},
     cleanup="""
 kubectl delete clusterrolebinding k8stutor-viewer-nodes --ignore-not-found
 kubectl delete clusterrole k8stutor-node-reader --ignore-not-found
@@ -223,27 +219,37 @@ kubectl delete clusterrole k8stutor-node-reader --ignore-not-found
         ),
         Task(
             title="Write a Role",
+            revision=2,
             text="""
-            Fill in `role.yaml` so that the Role `pod-reader` allows **read-only**
-            access to pods: the verbs `get`, `list` and `watch`. Then apply it:
+            A Role is a list of rules. This one comes with your cluster, and lets kubeadm read
+            two ConfigMaps in `kube-system`. Each rule answers three questions:
 
             ```
-            !${EDITOR:-vi} role.yaml
+            rules:
+              - apiGroups: [""]              # in which API group? "" is the core group
+                resources: ["configmaps"]    # which kinds, in plural
+                resourceNames: ["kubeadm-config"]   # only these? (optional)
+                verbs: ["get"]               # what may be done
+            ```
+
+            Write `role.yaml`: a Role `pod-reader` that allows **read-only** access to all
+            Pods in this namespace, and nothing else. Reading means three verbs: `get` (one),
+            `list` (all) and `watch` (follow changes, as `kubectl get -w` does).
+
+            ```
             kubectl apply -f role.yaml
             kubectl describe role pod-reader
             ```
 
-            Verbs map to HTTP methods: get/list/watch are GET; create is POST;
-            update and patch are PUT and PATCH; delete is DELETE.
+            `kubectl api-resources` shows the API group of every kind (the part before `/` in
+            APIVERSION; no `/` means the core group). For the top of the file, ask
+            `kubectl explain role`.
             """,
             check=check_role,
-            solution="""
-sed -i 's/resources: \\[TODO\\]/resources: ["pods"]/; s/verbs: \\[TODO\\]/verbs: ["get", "list", "watch"]/' role.yaml
-kubectl apply -f role.yaml
-""",
+            solution=write_file("role.yaml", ROLE_YAML) + "kubectl apply -f role.yaml",
             hints=[
+                "`apiVersion` is `rbac.authorization.k8s.io/v1`. A Role has no `spec`: `rules` is at the top level.",
                 "The resource name is plural and lower case: `pods`.",
-                "`resources: [\"pods\"]` and `verbs: [\"get\", \"list\", \"watch\"]`",
             ],
         ),
         Quiz(
@@ -291,13 +297,16 @@ kubectl apply -f role.yaml
         ),
         Task(
             title="Use the identity from a Pod",
+            revision=2,
             text="""
-            Now run a Pod as `viewer`: set `serviceAccountName` in `client.yaml` and
-            apply it. Then call the API from inside the Pod, with no kubectl, only the
-            mounted token and `wget`:
+            Write `client.yaml`: a Pod `client` that runs `busybox:1.37` with
+            `sleep infinity`, with the identity of `viewer`. One field of the Pod's `spec`
+            decides that. Find it with `kubectl explain pod.spec`.
+
+            Then call the API from inside the Pod, with no kubectl, only the mounted token and
+            `wget`:
 
             ```
-            kubectl apply -f client.yaml
             kubectl exec client -- ls /var/run/secrets/kubernetes.io/serviceaccount
             kubectl exec client -- sh -c 'wget -qO- --no-check-certificate --header "Authorization: Bearer $(cat /var/run/secrets/kubernetes.io/serviceaccount/token)" https://kubernetes.default.svc/api/v1/namespaces/rbac/pods'
             ```
@@ -307,13 +316,9 @@ kubectl apply -f role.yaml
             verifies the server with `ca.crt` from the same directory.)
             """,
             check=check_client,
-            solution="""
-sed -i 's/serviceAccountName: TODO/serviceAccountName: viewer/' client.yaml
-kubectl apply -f client.yaml
-kubectl wait --for=condition=Ready pod/client --timeout=90s
-""",
+            solution=write_file("client.yaml", CLIENT_YAML) + "kubectl apply -f client.yaml\nkubectl wait --for=condition=Ready pod/client --timeout=90s",
             hints=[
-                "`serviceAccountName: viewer`",
+                "`kubectl explain pod.spec | grep -i serviceaccount`. Not the one that is marked as deprecated.",
                 "If the Pod already exists with the wrong account, `kubectl delete pod client` and apply again. That field cannot be changed in place.",
             ],
         ),

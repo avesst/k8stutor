@@ -1,5 +1,6 @@
 from k8stutor.kube import dig
 from k8stutor.lesson import Lesson, Page, Quiz, Task, container, fail, pod_state, pods_for, require
+from k8stutor.shop import write_file
 
 
 def job_state(k, job: dict) -> str:
@@ -72,14 +73,13 @@ def check_manual(k):
 
 
 BATCH_YAML = """
-# Fill in the TODOs, then: kubectl apply -f batch.yaml
 apiVersion: batch/v1
 kind: Job
 metadata:
   name: batch
 spec:
-  completions: TODO       # how many successful Pods in total (6)
-  parallelism: TODO       # how many at the same time (2)
+  completions: 6
+  parallelism: 2
   template:
     spec:
       restartPolicy: Never
@@ -111,7 +111,6 @@ LESSON = Lesson(
     title="Jobs and CronJobs",
     summary="batch work that runs to completion",
     namespace="jobs",
-    files={"batch.yaml": BATCH_YAML},
     steps=[
         Page(
             title="Work that finishes",
@@ -195,28 +194,32 @@ kubectl wait --for=condition=Complete job/countdown --timeout=90s
             """,
         ),
         Task(
-            title="Parallel work",
+            title="Write a Job",
+            revision=2,
             text="""
-            A Job can need several successful Pods (`completions`) and run some of
-            them at once (`parallelism`), like `xargs -P`. Complete `batch.yaml` so that
-            it needs 6 completions, 2 at a time:
+            Your `countdown` Job already has a manifest in the cluster. Look at it for the
+            shape: a Job wraps a Pod template, just like a Deployment.
 
             ```
-            !${EDITOR:-vi} batch.yaml
-            kubectl apply -f batch.yaml
-            kubectl get pods -l job-name=batch -w
+            kubectl create job demo --image=busybox:1.37 --dry-run=client -o yaml -- date
             ```
 
-            You will see Pods start in pairs.
+            Now write `batch.yaml`: a Job named `batch` with work that has to be done **6
+            times**, by **2 Pods at a time** (like `xargs -P 2`). Each Pod runs
+            `busybox:1.37` with this command:
+
+            ```
+            sh -c 'echo working on $(hostname); sleep 3'
+            ```
+
+            `kubectl explain job.spec` has the two fields you need. Watch the Pods start in
+            pairs with `kubectl get pods -l job-name=batch -w`.
             """,
             check=check_batch,
-            solution="""
-sed -i 's/completions: TODO.*/completions: 6/; s/parallelism: TODO.*/parallelism: 2/' batch.yaml
-kubectl apply -f batch.yaml
-kubectl wait --for=condition=Complete job/batch --timeout=150s
-""",
+            solution=write_file("batch.yaml", BATCH_YAML) + "kubectl apply -f batch.yaml\nkubectl wait --for=condition=Complete job/batch --timeout=150s",
             hints=[
-                "`completions: 6` and `parallelism: 2`.",
+                "The fields are `completions` and `parallelism`, directly under `spec`.",
+                "The API refuses a Job without `restartPolicy`. It belongs to the Pod, next to `containers`.",
                 "A Job's Pod template cannot be changed after creation. If `apply` complains, `kubectl delete job batch` first.",
             ],
             timeout=180,
@@ -281,10 +284,14 @@ kubectl wait --for=condition=Complete job/batch --timeout=150s
 
             ```
             kubectl create cronjob heartbeat --image=busybox:1.37 --schedule='*/5 * * * *' -- date
-            kubectl get cronjob heartbeat
+            kubectl get cronjob heartbeat -o yaml
             ```
 
             Quote the schedule, or the shell expands the `*` characters into file names.
+
+            In the YAML, look at how it is nested. A CronJob contains a Job, which contains
+            a Pod: `spec.jobTemplate.spec.template.spec`. You write one yourself when the
+            shop gets its backup.
             """,
             check=check_heartbeat,
             solution="kubectl create cronjob heartbeat --image=busybox:1.37 --schedule='*/5 * * * *' -- date",

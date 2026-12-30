@@ -3,6 +3,7 @@ from k8stutor.lesson import (
     Lesson, Page, Quiz, Task, fail, labels, pod_spec, pods_for, require,
     require_deployment_ready,
 )
+from k8stutor.shop import write_file
 
 CP_LABEL = "node-role.kubernetes.io/control-plane"
 
@@ -82,7 +83,7 @@ def check_cruncher(k):
     d = require(k, "deployment", "cruncher")
     tols = pod_spec(d).get("tolerations") or []
     if not any(t.get("key") == "dedicated" for t in tols):
-        fail("Deployment `cruncher` has no toleration for the `dedicated` taint. Fill in the toleration in `cruncher.yaml`.")
+        fail("Deployment `cruncher` has no toleration for the `dedicated` taint.")
     require_deployment_ready(k, "cruncher")
     batch = {n["metadata"]["name"] for n in nodes_with_label(k, "dedicated", "batch")}
     for p in pods_for(k, "app=cruncher"):
@@ -131,7 +132,6 @@ def check_agent(k):
 
 
 CRUNCHER_YAML = """
-# Fill in the toleration, then: kubectl apply -f cruncher.yaml
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -147,20 +147,19 @@ spec:
         app: cruncher
     spec:
       nodeSelector:
-        dedicated: batch         # go to the batch node...
-      tolerations:               # ...and accept its taint
-        - key: TODO              # the taint's key
+        dedicated: batch
+      tolerations:
+        - key: dedicated
           operator: Equal
-          value: TODO            # the taint's value
+          value: batch
           effect: NoSchedule
       containers:
         - name: work
           image: busybox:1.37
-          command: ["sleep", "3600"]
+          command: ["sleep", "infinity"]
 """
 
 FAST_YAML = """
-# Fill in the nodeSelector, then: kubectl apply -f fast.yaml
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -176,15 +175,13 @@ spec:
         app: fast
     spec:
       nodeSelector:
-        TODO: TODO               # only nodes with the label disk=ssd
+        disk: ssd
       containers:
         - name: nginx
           image: nginx:1.27-alpine
 """
 
 AGENT_YAML = """
-# A DaemonSet runs one Pod per node. Make it run on every node,
-# including tainted ones, then: kubectl apply -f agent.yaml
 apiVersion: apps/v1
 kind: DaemonSet
 metadata:
@@ -198,7 +195,8 @@ spec:
       labels:
         app: node-agent
     spec:
-      tolerations: []            # TODO: tolerate every taint
+      tolerations:
+        - operator: Exists
       containers:
         - name: agent
           image: busybox:1.37
@@ -224,7 +222,6 @@ LESSON = Lesson(
     title="Scheduling, taints and DaemonSets",
     summary="controlling which node runs what",
     namespace="scheduling",
-    files={"fast.yaml": FAST_YAML, "cruncher.yaml": CRUNCHER_YAML, "agent.yaml": AGENT_YAML},
     cleanup=CLEANUP,
     steps=[
         Page(
@@ -295,30 +292,35 @@ LESSON = Lesson(
         ),
         Task(
             title="Pin Pods with nodeSelector",
+            revision=2,
             text="""
-            `fast.yaml` is a Deployment with 2 replicas. Make its Pods run only on nodes
-            labelled `disk=ssd`: replace `TODO: TODO` with the label's key and value.
+            Write `fast.yaml`: a Deployment `fast` with 2 copies of `nginx:1.27-alpine`,
+            labelled `app=fast`, that may only run on nodes with the label `disk=ssd`.
+
+            The new part is a field of the Pod, next to `containers`:
 
             ```
-            !${EDITOR:-vi} fast.yaml
-            kubectl apply -f fast.yaml
-            kubectl get pods -o wide
+            spec:
+              nodeSelector:          # labels the node must have
+                <key>: <value>
+              containers:
+                ...
             ```
 
-            Both Pods land on the same node, even though the other worker is idle.
+            Apply it, and look at the NODE column of `kubectl get pods -o wide`. Both Pods
+            land on the same node, even though the other worker is idle.
+
             `nodeSelector` is a hard requirement. **Node affinity**
             (`spec.affinity.nodeAffinity`) is the more expressive version. It supports
-            operators such as `In` and `NotIn`, and soft preferences
-            (`preferredDuringScheduling...`) that the scheduler tries to meet but can
-            ignore.
+            operators such as `In` and `NotIn`, and soft preferences that the scheduler
+            tries to meet but can ignore.
             """,
             check=check_fast,
-            solution="""
-sed -i 's/TODO: TODO.*/disk: ssd/' fast.yaml
-kubectl apply -f fast.yaml
-kubectl rollout status deployment/fast --timeout=90s
-""",
-            hints=["The two lines become `nodeSelector:` and, indented below it, `disk: ssd`."],
+            solution=write_file("fast.yaml", FAST_YAML) + "kubectl apply -f fast.yaml\nkubectl rollout status deployment/fast --timeout=90s",
+            hints=[
+                "`kubectl create deployment fast --image=nginx:1.27-alpine --replicas=2 --dry-run=client -o yaml` gives you the outline, with the label `app=fast`.",
+                "The Pod's `spec` in a Deployment is `spec.template.spec`.",
+            ],
         ),
         Quiz(
             title="Why nothing runs on the control plane",
@@ -382,27 +384,37 @@ kubectl taint node "$n" dedicated=batch:NoSchedule
         ),
         Task(
             title="Tolerate the taint",
+            revision=2,
             text="""
-            `cruncher.yaml` selects the batch node with a nodeSelector, but it does not
-            tolerate the taint yet. Apply it as it is first, and see what happens:
+            Write `cruncher.yaml`: a Deployment `cruncher` with 1 Pod that runs
+            `busybox:1.37` with `sleep infinity`, on the batch node.
+
+            First give it only the nodeSelector `dedicated=batch`, apply it, and see what
+            happens:
 
             ```
-            kubectl apply -f cruncher.yaml
-            kubectl describe pod -l app=cruncher      # FailedScheduling: untolerated taint
+            kubectl describe pod -l app=cruncher
             ```
 
-            Then fill in the toleration (key `dedicated`, value `batch`), and apply
-            again. The Deployment rolls out a new Pod that can be scheduled.
+            Then add what is missing. A Pod accepts a taint with a **toleration**, also next
+            to `containers`. This one accepts the control plane's taint:
+
+            ```
+            tolerations:
+              - key: node-role.kubernetes.io/control-plane
+                operator: Exists         # whatever the value is
+                effect: NoSchedule
+            ```
+
+            Yours should match only this one key **and** value. `kubectl explain
+            pod.spec.tolerations` shows how to give a value.
             """,
             check=check_cruncher,
-            solution="""
-sed -i '0,/key: TODO.*/s//key: dedicated/; 0,/value: TODO.*/s//value: batch/' cruncher.yaml
-kubectl apply -f cruncher.yaml
-kubectl rollout status deployment/cruncher --timeout=90s
-""",
+            solution=write_file("cruncher.yaml", CRUNCHER_YAML) + "kubectl apply -f cruncher.yaml\nkubectl rollout status deployment/cruncher --timeout=90s",
             hints=[
-                "`key: dedicated` and `value: batch` in the `tolerations` entry.",
-                "A toleration only **allows** a Pod onto a tainted node. The nodeSelector is what **sends** it there.",
+                "The event says that a node had an untolerated taint, and which one.",
+                "`operator: Equal`, with `key: dedicated` and `value: batch`.",
+                "A toleration only **allows** a Pod onto a tainted node. The nodeSelector is what **sends** it there, so you need both.",
             ],
         ),
         Quiz(
@@ -494,43 +506,35 @@ kubectl rollout status deployment/fast --timeout=90s
         ),
         Task(
             title="One Pod per node: DaemonSets",
+            revision=2,
             text="""
-            A **DaemonSet** runs exactly one copy of a Pod on every node (or every node
-            matching a selector), and adds a Pod automatically when a node joins. Use
-            it for node-level agents: log shippers, monitoring exporters, the network
-            plugin. Compare it to a service enabled on every host.
-
-            `agent.yaml` is a DaemonSet. Apply it and count its Pods:
+            A **DaemonSet** runs exactly one copy of a Pod on every node, and adds one
+            automatically when a node joins. Use it for things that belong to the node: log
+            shippers, monitoring agents, the network plugin. Compare it to a service enabled
+            on every host. Your cluster already has two:
 
             ```
-            kubectl apply -f agent.yaml
-            kubectl get daemonset node-agent
+            kubectl get daemonset -n kube-system
             ```
 
-            It skips the tainted nodes: the control plane and the batch node. Make it
-            run on **all** nodes by replacing `tolerations: []` with a toleration that
-            matches every taint:
+            Its manifest is a Deployment without `replicas` (the nodes decide how many) and
+            with another `kind`.
+
+            Write `agent.yaml`: a DaemonSet `node-agent` that runs `busybox:1.37` with
+            `sleep infinity` on **every** node. That includes the control plane and the batch
+            node, so the Pods have to accept every taint there is. How does kube-proxy do
+            that?
 
             ```
-            tolerations:
-              - operator: Exists
+            kubectl get daemonset kube-proxy -n kube-system -o yaml
             ```
             """,
             check=check_agent,
-            solution="""
-python3 - <<'EOF'
-import re
-p = "agent.yaml"
-s = open(p).read()
-s = re.sub(r"tolerations: \\[\\].*", "tolerations:\\n        - operator: Exists", s)
-open(p, "w").write(s)
-EOF
-kubectl apply -f agent.yaml
-kubectl rollout status daemonset/node-agent --timeout=90s
-""",
+            solution=write_file("agent.yaml", AGENT_YAML) + "kubectl apply -f agent.yaml\nkubectl rollout status daemonset/node-agent --timeout=90s",
             hints=[
-                "`operator: Exists` without a `key` tolerates every taint.",
-                "Keep the indentation: `tolerations:` at the same level as `containers:`, with `- operator: Exists` indented below it.",
+                "Start from your `cruncher.yaml`. Change the kind and the names, and remove `replicas` and the nodeSelector.",
+                "Look for `tolerations` in kube-proxy's manifest. It has only one entry, and that entry has no `key`.",
+                "`- operator: Exists` without a `key` tolerates every taint.",
             ],
         ),
         Page(

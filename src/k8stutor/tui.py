@@ -1297,6 +1297,7 @@ Fence.wrap > Label { width: 1fr; }
 Confirm { align: center middle; }
 CommandPalette > Vertical { width: 80; max-width: 90%; }
 #dialog { width: 70; height: auto; padding: 1 2; border: thick $warning; background: $surface; }
+#dialog Label { width: 100%; }
 """
 
 
@@ -1314,6 +1315,30 @@ class TutorApp(App):
         self.push_screen(Dashboard())
 
     def open_lesson(self, lesson: Lesson):
+        n = self.course.rewritten(lesson)
+        if not n:
+            self._open_lesson(lesson)
+            return
+
+        def done(yes: bool | None):
+            if yes:
+                self.start_over(lesson)
+            else:
+                self.course.keep(lesson)
+                self._open_lesson(lesson)
+
+        lost = "" if lesson.workdir else " and its files"
+        self.push_screen(Confirm(
+            f"{n} exercise{'s' if n > 1 else ''} in lesson {lesson.number} changed since you did {'them' if n > 1 else 'it'}. "
+            f"Start the lesson over? That deletes its namespace{lost}. With `n` it opens as you left it."), done)
+
+    @work(thread=True, group="course")
+    def start_over(self, lesson: Lesson):
+        self.call_from_thread(self.notify, f"Resetting lesson {lesson.number}...")
+        self.course.reset(lesson)
+        self.call_from_thread(self._open_lesson, lesson)
+
+    def _open_lesson(self, lesson: Lesson):
         old = self.course.select_lesson(lesson)
         self.push_screen(LessonScreen(cleanup=old))
         # The lesson is prepared behind the warm-up.

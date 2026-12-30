@@ -1,5 +1,6 @@
 from k8stutor.kube import dig
 from k8stutor.lesson import Lesson, Page, Quiz, Task, fail, require
+from k8stutor.shop import write_file
 
 NS = "netpol"
 OTHER = "netpol-monitoring"
@@ -121,45 +122,75 @@ kubectl wait -n {OTHER} --for=condition=Ready pod --all --timeout=180s
 kubectl rollout status -n {NS} deployment/web --timeout=180s
 """
 
+DEMO = """
+kubectl apply -f - >/dev/null <<'EOF'
+apiVersion: v1
+kind: Pod
+metadata:
+  name: vault
+  labels: {app: vault}
+spec:
+  containers:
+    - {name: nginx, image: "nginx:1.27-alpine"}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: vault
+spec:
+  selector: {app: vault}
+  ports: [{port: 80}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: vault
+spec:
+  podSelector:
+    matchLabels: {app: vault}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels: {role: intruder}
+      ports:
+        - {protocol: TCP, port: 80}
+EOF
+kubectl wait --for=condition=Ready pod/vault --timeout=120s >/dev/null
+sleep 3
+"""
+
 DENY_YAML = """
-# Deny all incoming traffic to every pod in this namespace.
-# Fill in the TODOs, then: kubectl apply -f deny.yaml
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
   name: default-deny-ingress
 spec:
-  podSelector: TODO        # which pods? an empty selector {} means "all of them"
-  policyTypes:
-    - TODO                 # Ingress (incoming) or Egress (outgoing)?
-  # no "ingress:" rules at all = nothing is allowed in
+  podSelector: {}
+  policyTypes: [Ingress]
 """
 
 FRONTEND_YAML = """
-# Allow the frontend pod to reach the web pods on TCP port 80.
-# Fill in the TODOs, then: kubectl apply -f allow-frontend.yaml
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
   name: allow-frontend
 spec:
-  podSelector:             # the pods this policy protects
+  podSelector:
     matchLabels:
-      app: TODO
+      app: web
   policyTypes: [Ingress]
   ingress:
     - from:
-        - podSelector:     # who may connect (pods in this same namespace)
+        - podSelector:
             matchLabels:
-              role: TODO
+              role: frontend
       ports:
         - protocol: TCP
           port: 80
 """
 
 MONITORING_YAML = f"""
-# Allow pods labelled role=monitor in namespace {OTHER} to reach web.
-# Write the "from" part yourself, then: kubectl apply -f allow-monitoring.yaml
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
@@ -171,7 +202,12 @@ spec:
   policyTypes: [Ingress]
   ingress:
     - from:
-        TODO
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {OTHER}
+          podSelector:
+            matchLabels:
+              role: monitor
 """
 
 LESSON = Lesson(
@@ -180,7 +216,7 @@ LESSON = Lesson(
     namespace=NS,
     setup=SETUP,
     cleanup=f"kubectl delete namespace {OTHER} --ignore-not-found --wait=true",
-    files={"deny.yaml": DENY_YAML, "allow-frontend.yaml": FRONTEND_YAML, "allow-monitoring.yaml": MONITORING_YAML},
+    revision=2,
     steps=[
         Page(
             title="A flat network",
@@ -236,6 +272,49 @@ LESSON = Lesson(
             """,
         ),
         Quiz(
+            title="See one work",
+            setup=DEMO,
+            text="""
+            The tutor has added a Pod `vault` with a Service, and a policy that protects it:
+
+            ```
+            apiVersion: networking.k8s.io/v1
+            kind: NetworkPolicy
+            metadata:
+              name: vault
+            spec:
+              podSelector:                  # whom does it protect?
+                matchLabels:
+                  app: vault
+              policyTypes: [Ingress]        # which direction? Ingress is incoming
+              ingress:                      # what is let in, everything else is not
+                - from:
+                    - podSelector:          # Pods in this namespace, with this label
+                        matchLabels:
+                          role: intruder
+                  ports:
+                    - protocol: TCP
+                      port: 80              # the port of the Pod, not of the Service
+            ```
+
+            Read it before you test. Which of the two Pods, `frontend` or `intruder`, gets
+            through to `http://vault`? (`kubectl get pods --show-labels` shows who is who.)
+
+            ```
+            kubectl exec frontend -- wget -qO- -T 2 http://vault
+            kubectl exec intruder -- wget -qO- -T 2 http://vault
+            ```
+            """,
+            answers=["intruder"],
+            hints=["The policy knows nothing about names. Look at the labels it lets in."],
+            explain="""
+            `intruder`, because of its label. For the other one, the connection doesn't fail
+            right away: it times out. The packets are dropped without an answer, just like a
+            firewall's `DROP`. That is how you tell a policy from a wrong port, which answers
+            at once with "connection refused".
+            """,
+        ),
+        Quiz(
             title="Predict: default deny",
             text="""
             Before the next step: you will apply a policy that selects every Pod in the
@@ -251,11 +330,10 @@ LESSON = Lesson(
         Task(
             title="Default deny",
             text="""
-            Complete `deny.yaml` so that it selects **every** Pod in the namespace and
-            blocks all incoming traffic, then apply it and test again:
+            Write `deny.yaml`: a NetworkPolicy named `default-deny-ingress` that selects
+            **every** Pod in the namespace and lets nothing in. Apply it, and test again:
 
             ```
-            !${EDITOR:-vi} deny.yaml
             kubectl apply -f deny.yaml
             kubectl exec frontend -- wget -qO- -T 2 http://web
             ```
@@ -263,23 +341,20 @@ LESSON = Lesson(
             The `wget` should now time out.
             """,
             check=check_deny,
-            solution="""
-sed -i 's/podSelector: TODO .*/podSelector: {}/; s/- TODO .*/- Ingress/' deny.yaml
-kubectl apply -f deny.yaml
-""",
+            solution=write_file("deny.yaml", DENY_YAML) + "kubectl apply -f deny.yaml",
             hints=[
-                "`podSelector: {}` selects all pods in the namespace.",
-                "`policyTypes: [Ingress]` and no `ingress:` section.",
+                "It is shorter than the policy of `vault`. If nothing is let in, which part isn't needed?",
+                "An empty selector matches everything: `podSelector: {}`.",
             ],
         ),
         Task(
             title="Let the frontend in",
             text="""
-            Fill in `allow-frontend.yaml`: it protects the pods labelled `app=web` and
-            allows connections from pods labelled `role=frontend` on TCP port 80.
+            Write `allow-frontend.yaml`: a NetworkPolicy `allow-frontend` that protects the
+            `web` Pods and lets in the Pod `frontend`, on TCP port 80 only. Find the labels
+            with `kubectl get pods --show-labels`.
 
             ```
-            kubectl apply -f allow-frontend.yaml
             kubectl exec frontend -- wget -qO- -T 2 http://web
             kubectl exec intruder -- wget -qO- -T 2 http://web
             ```
@@ -290,21 +365,17 @@ kubectl apply -f deny.yaml
               allow-frontend        role=frontend on TCP 80
 
             frontend (role=frontend) ──TCP 80──▶ ✔ web (app=web)
-            intruder (no role)       ──────────▶ ✖ dropped
+            intruder (role=intruder) ──────────▶ ✖ dropped
             ```
 
-            Find the labels with `kubectl get pods --show-labels`. The two policies now
-            add up: the default deny drops everything, and `allow-frontend` makes one
-            exception.
+            The two policies add up: the default deny drops everything, and `allow-frontend`
+            makes one exception.
             """,
             check=check_frontend,
-            solution="""
-sed -i 's/app: TODO/app: web/; s/role: TODO/role: frontend/' allow-frontend.yaml
-kubectl apply -f allow-frontend.yaml
-""",
+            solution=write_file("allow-frontend.yaml", FRONTEND_YAML) + "kubectl apply -f allow-frontend.yaml",
             hints=[
-                "The web pods carry `app: web`, and the frontend Pod carries `role: frontend`.",
-                "Policies take effect within a second or two. If `wget` fails, check the labels: `kubectl describe networkpolicy allow-frontend`.",
+                "The policy of `vault` has the shape you need. Which two labels differ?",
+                "Policies take effect within a second or two. If `wget` fails, check how Kubernetes reads your file: `kubectl describe networkpolicy allow-frontend`.",
             ],
         ),
         Quiz(
@@ -338,9 +409,8 @@ kubectl apply -f allow-frontend.yaml
             title="Allow another namespace",
             text=f"""
             The `monitor` Pod in namespace `{OTHER}` should reach `web`; the `intruder`
-            in that namespace should not. Write the `from:` section in
-            `allow-monitoring.yaml` using a `namespaceSelector` **and** a
-            `podSelector` in one item.
+            in that namespace should not. Write `allow-monitoring.yaml` with a NetworkPolicy
+            `allow-monitoring` that does that.
 
             Every namespace automatically carries the label
             `kubernetes.io/metadata.name=<its name>`:
@@ -356,29 +426,9 @@ kubectl apply -f allow-frontend.yaml
             `<service>.<namespace>` (lesson @n:services@).
             """,
             check=check_monitoring,
-            solution=f"""
-cat > allow-monitoring.yaml <<'EOF'
-apiVersion: networking.k8s.io/v1
-kind: NetworkPolicy
-metadata:
-  name: allow-monitoring
-spec:
-  podSelector:
-    matchLabels:
-      app: web
-  policyTypes: [Ingress]
-  ingress:
-    - from:
-        - namespaceSelector:
-            matchLabels:
-              kubernetes.io/metadata.name: {OTHER}
-          podSelector:
-            matchLabels:
-              role: monitor
-EOF
-kubectl apply -f allow-monitoring.yaml
-""",
+            solution=write_file("allow-monitoring.yaml", MONITORING_YAML) + "kubectl apply -f allow-monitoring.yaml",
             hints=[
+                "Version (a) in the previous question is what you need.",
                 f"`namespaceSelector: {{matchLabels: {{kubernetes.io/metadata.name: {OTHER}}}}}`",
                 "Put `podSelector:` at the same indentation as `namespaceSelector:` (no dash in front), so both must match.",
                 "If the other intruder gets through, you have written the OR version from the quiz.",

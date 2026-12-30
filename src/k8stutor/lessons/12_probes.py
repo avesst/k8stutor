@@ -1,8 +1,9 @@
 from k8stutor.kube import dig
 from k8stutor.lesson import (
-    Lesson, Page, Quiz, Task, container, fail, pod_ready, pod_state, pods_for,
-    require, require_deployment_ready,
+    Lesson, Page, Quiz, Task, container, fail, labels, pod_ready, pod_state, pods_for,
+    require, require_applied, require_deployment_ready,
 )
+from k8stutor.shop import write_file
 
 
 def ready_endpoints(k, service: str) -> int:
@@ -16,6 +17,10 @@ def ready_endpoints(k, service: str) -> int:
 
 def check_web(k):
     d = require(k, "deployment", "web")
+    require_applied(d, "web.yaml")
+    if labels(d["spec"]["template"]).get("app") != "web":
+        fail("The Pods of `web` should have the label `app=web`. A selector can't be changed later: "
+             "if apply refuses, delete the Deployment first.")
     probe = container(d).get("readinessProbe")
     if not probe:
         fail("The `web` container has no `readinessProbe`.")
@@ -26,6 +31,8 @@ def check_web(k):
         fail(f"The readiness probe requests path `{get.get('path')}`; it should request `/`.")
     if str(get.get("port")) != "80":
         fail(f"The readiness probe uses port `{get.get('port')}`; nginx listens on `80`.")
+    if not container(d).get("livenessProbe"):
+        fail("The `web` container has no `livenessProbe` yet.")
     require(k, "service", "web")
     require_deployment_ready(k, "web", replicas=2)
     n = ready_endpoints(k, "web")
@@ -80,8 +87,34 @@ def check_api(k):
     return "`api` is running, and its liveness probe passes."
 
 
+DEMO = """
+kubectl apply -f - >/dev/null <<'EOF'
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: demo
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: demo}
+  template:
+    metadata:
+      labels: {app: demo}
+    spec:
+      containers:
+        - name: nginx
+          image: nginx:1.27-alpine
+          readinessProbe:
+            httpGet: {path: /ready, port: 80}
+            periodSeconds: 3
+          livenessProbe:
+            tcpSocket: {port: 80}
+            periodSeconds: 5
+EOF
+kubectl wait --for=jsonpath='{.status.phase}'=Running pod -l app=demo --timeout=120s >/dev/null
+"""
+
 WEB_YAML = """
-# Fill in the readiness probe, then: kubectl apply -f web.yaml
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -101,16 +134,15 @@ spec:
           image: nginx:1.27-alpine
           ports:
             - containerPort: 80
-          livenessProbe:          # "is the process alive?" -> restart if not
+          livenessProbe:
             tcpSocket:
               port: 80
             periodSeconds: 5
-          readinessProbe:         # "may it receive traffic?" -> remove from Service if not
+          readinessProbe:
             httpGet:
-              path: TODO          # the URL path to request
-              port: TODO          # the port nginx listens on
+              path: /
+              port: 80
             periodSeconds: 3
-            failureThreshold: 2
 ---
 apiVersion: v1
 kind: Service
@@ -156,7 +188,7 @@ LESSON = Lesson(
     title="Health probes",
     summary="liveness, readiness and startup checks",
     namespace="probes",
-    files={"web.yaml": WEB_YAML},
+    revision=2,
     steps=[
         Page(
             title="How Kubernetes knows an app is healthy",
@@ -196,29 +228,87 @@ LESSON = Lesson(
             code is 0).
             """,
         ),
-        Task(
-            title="Add a readiness probe",
+        Quiz(
+            title="See one work",
+            setup=DEMO,
             text="""
-            The workspace has `web.yaml`: a Deployment with 2 nginx replicas and a
-            Service in front of them. Its readiness probe is incomplete. Make it request
-            path `/` on port `80`, then apply:
+            The tutor has started a Deployment `demo`: one nginx whose readiness probe asks
+            for `/ready`. That page doesn't exist yet, so nginx answers 404:
 
             ```
-            !${EDITOR:-vi} web.yaml
+            kubectl get pods -l app=demo
+            kubectl describe pod -l app=demo
+            ```
+
+            Compare the READY and STATUS columns. Now create the page and watch the Pod:
+
+            ```
+            kubectl exec deploy/demo -- touch /usr/share/nginx/html/ready
+            kubectl get pods -l app=demo -w
+            ```
+
+            Which STATUS did the Pod have while READY was still `0/1`?
+            """,
+            answers=["Running"],
+            hints=["To see it again, delete the file: `kubectl exec deploy/demo -- rm /usr/share/nginx/html/ready`."],
+            explain="""
+            `Running`. That only means that the process has started. Whether the
+            application works is a separate question, and only the probe answers it.
+            """,
+        ),
+        Page(
+            title="Read the manifest",
+            text="""
+            This is the container of `demo`. Probes belong to a container, next to its
+            `image`:
+
+            ```
+            containers:
+              - name: nginx
+                image: nginx:1.27-alpine
+                readinessProbe:            # may it receive traffic?
+                  httpGet:                 # ask for a page: 2xx or 3xx is fine
+                    path: /ready
+                    port: 80               # the container's port, not the Service's
+                  periodSeconds: 3         # ask every 3 seconds
+                livenessProbe:             # is it alive?
+                  tcpSocket:               # just connect
+                    port: 80
+                  periodSeconds: 5
+            ```
+
+            Both kinds of probe take the same fields. The most useful others:
+
+            - `failureThreshold`: how many failures in a row before anything happens (3 if
+              you don't say).
+            - `timeoutSeconds`: how long to wait for an answer (1 if you don't say).
+            - `initialDelaySeconds`: how long to wait before the first question.
+
+            `kubectl explain pod.spec.containers.readinessProbe` lists them all.
+            """,
+        ),
+        Task(
+            title="Write an app with probes",
+            text="""
+            Write `web.yaml` from an empty file, with a Deployment and a Service:
+
+            - 2 copies of `nginx:1.27-alpine`, labelled `app=web`.
+            - Clients reach them at `http://web`.
+            - A Pod gets traffic only while nginx answers requests for `/`.
+            - A container whose port 80 no longer accepts connections is restarted.
+
+            Apply it, and watch the READY column go from `0/1` to `1/1`:
+
+            ```
             kubectl apply -f web.yaml
             kubectl get pods -w
             ```
-
-            The READY column shows `0/1` until the readiness probe passes, then `1/1`.
             """,
             check=check_web,
-            solution="""
-sed -i 's|path: TODO.*|path: /|; s|port: TODO.*|port: 80|' web.yaml
-kubectl apply -f web.yaml
-kubectl rollout status deployment/web --timeout=90s
-""",
+            solution=write_file("web.yaml", WEB_YAML) + "kubectl apply -f web.yaml\nkubectl rollout status deployment/web --timeout=90s",
             hints=[
-                "Set `path: /` and `port: 80` under `readinessProbe.httpGet`. Keep the indentation.",
+                "The third requirement is a readiness probe, the fourth a liveness probe.",
+                "Write the Deployment and the Service first and get them running. Your `web.yaml` from the shop is a good reminder. Then add the probes.",
                 "`kubectl describe pod <name>` shows probe failures under Events.",
             ],
         ),

@@ -1,117 +1,11 @@
-from k8stutor.kube import KubeError, dig
 from k8stutor.lesson import Lesson, Page, Quiz, Task
-from k8stutor.shop import WEB_YAML, require_address, require_tier, write_file
-
-WEB_SERVICE = """
-apiVersion: v1
-kind: Service
-metadata:
-  name: web
-spec:
-  selector:
-    app: shop
-    tier: web
-  ports:
-    - port: 80
-      targetPort: 80
-"""
-
-API_YAML = """
-apiVersion: apps/v1
-kind: Deployment
-metadata:
-  name: api
-spec:
-  replicas: 2
-  selector:
-    matchLabels:
-      app: shop
-      tier: api
-  template:
-    metadata:
-      labels:
-        app: shop
-        tier: api
-    spec:
-      containers:
-        - name: nginx
-          image: nginx:1.27-alpine
-          ports:
-            - containerPort: 80
----
-apiVersion: v1
-kind: Service
-metadata:
-  name: api
-spec:
-  selector:
-    app: shop
-    tier: api
-  ports:
-    - port: 8080
-      targetPort: 80
-"""
-
-# The web front from part 1 may be gone (a reset, a new cluster) or skipped.
-SETUP = f"""
-if ! kubectl get deployment web >/dev/null 2>&1; then
-  [ -e web.yaml ] || {write_file("web.yaml", WEB_YAML)}
-  kubectl apply -f web.yaml || true
-fi
-"""
+from k8stutor.shop import (
+    API_YAML, PART_1, WEB_SERVICE, break_shop, explain_fault, fault_answer, require_address, require_tier,
+    write_file,
+)
 
 FAULTS = ("selector", "port", "pods")
-TIERS = ("web", "api")
-FAULT_KEY = "k8stutor/fault"
-
-
-def break_shop(again: bool = False) -> str:
-    """Bash that breaks one tier in one way and records "<fault> <tier>" on the namespace."""
-    pick = "fault=$((RANDOM % 3))"
-    if again:
-        # A different kind of fault than last time.
-        pick = f"""
-last=$(kubectl get namespace shop -o jsonpath='{{.metadata.annotations.k8stutor/fault}}')
-case "$last" in {FAULTS[0]}*) last=0;; {FAULTS[1]}*) last=1;; *) last=2;; esac
-fault=$(( (last + 1 + RANDOM % 2) % 3 ))
-"""
-    return f"""
-for o in deployment/web deployment/api service/web service/api; do
-  kubectl get "$o" >/dev/null 2>&1 || {{ echo "$o does not exist yet. Finish the earlier steps of this lesson first, then come back."; exit 1; }}
-done
-{pick}
-tiers=({' '.join(TIERS)}); tier=${{tiers[$((RANDOM % 2))]}}
-names=({' '.join(FAULTS)}); name=${{names[$fault]}}
-# apply only repairs fields the learner's file sets, and web-service.yaml may omit targetPort.
-if [ "$name" = port ]; then tier=api; fi
-case $name in
-  selector) kubectl patch service "$tier" --type=merge -p '{{"spec":{{"selector":{{"tier":"'"$tier"'-v2"}}}}}}';;
-  port) kubectl patch service "$tier" --type=json -p '[{{"op":"add","path":"/spec/ports/0/targetPort","value":8000}}]';;
-  pods) kubectl scale "deployment/$tier" --replicas=0
-        kubectl wait --for=delete pod -l "app=shop,tier=$tier" --timeout=60s;;
-esac
-kubectl annotate namespace shop "{FAULT_KEY}=$name $tier" --overwrite
-"""
-
-
-def current_fault(k) -> tuple[str, str]:
-    ns = k.get("namespace", "shop", ns=None)
-    value = (dig(ns, "metadata.annotations", {}) if ns else {}).get(FAULT_KEY)
-    if not value:
-        raise KubeError("The tutor has not broken the shop yet. Finish the earlier steps, then open this step again.")
-    fault, tier = value.split()
-    return fault, tier
-
-
-def fault_answer(k):
-    return [current_fault(k)[0]]
-
-
-EXPLAINED = {
-    "selector": "The selector of Service `{0}` matched no Pods. The sign: healthy Pods, but no endpoints.",
-    "port": "Service `{0}` sent traffic to port 8000, where nothing listens. The sign: endpoints exist, but the connection is refused.",
-    "pods": "Deployment `{0}` was scaled to 0. The sign: no endpoints, and no Pods with the right labels either.",
-}
+NEED = "deployment/web deployment/api service/web service/api"
 
 
 def check_web_address(k):
@@ -128,10 +22,9 @@ def check_api(k):
 
 
 def check_repaired(k):
-    fault, tier = current_fault(k)
     check_web_address(k)
     check_api(k)
-    return "The shop works again. " + EXPLAINED[fault].format(tier)
+    return "The shop works again. " + explain_fault(k)
 
 
 ORDER = """
@@ -145,7 +38,7 @@ LESSON = Lesson(
     summary="stable addresses, a second app, and faults",
     namespace="shop",
     workdir="shop",
-    setup=SETUP,
+    setup=PART_1,
     steps=[
         Page(
             title="What the shop needs next",
@@ -215,7 +108,7 @@ LESSON = Lesson(
         ),
         Quiz(
             title="The shop doesn't work",
-            setup=break_shop(),
+            setup=break_shop(FAULTS, NEED),
             text=f"""
             Someone changed something, and customers say the shop doesn't work. That is all
             you know. Either `web` or `api` could be affected.
@@ -252,7 +145,7 @@ LESSON = Lesson(
         ),
         Quiz(
             title="And again",
-            setup=break_shop(again=True),
+            setup=break_shop(FAULTS, NEED, again=True),
             text=f"""
             The shop is broken again, in a different way this time. Try it without hints.
             {ORDER}

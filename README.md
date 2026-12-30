@@ -1,8 +1,8 @@
 # k8stutor
 
 An interactive Kubernetes course in the terminal, geared towards Linux system
-administrators. Its 20 lessons run from Pods to RBAC, network policy and
-troubleshooting. You work on a real cluster on your own machine, and the tutor
+administrators. Its 32 lessons run from Pods to GitOps, monitoring and repairing
+a broken control plane. You work on a real cluster on your own machine, and the tutor
 checks each task against it.
 
 ## Requirements
@@ -11,6 +11,8 @@ checks each task against it.
 - [Docker](https://docs.docker.com/engine/install/)
 - [kind](https://kind.sigs.k8s.io/docs/user/quick-start/#installation)
 - [kubectl](https://kubernetes.io/docs/tasks/tools/)
+- For the lesson on Helm: [Helm](https://helm.sh/docs/intro/install/)
+- For the lesson on GitOps: git
 - Optional: [Claude Code](https://claude.com/claude-code), to ask questions about
   the current step. The question is sent to Claude along with the step's context
   and the output of your last command.

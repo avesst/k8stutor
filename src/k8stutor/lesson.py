@@ -98,6 +98,8 @@ class Lesson:
     cleanup: str = ""
     # Workspace directory shared by several lessons. The learner's files in it survive a reset.
     workdir: str = ""
+    # Like Task.revision, but for every exercise of the lesson at once.
+    revision: int = 1
     id: str = ""
     number: int = 0
 
@@ -211,6 +213,28 @@ def require_deployment_ready(kube: Kube, name: str, replicas: int | None = None)
             detail = " " + pod_state(bad[0])
         fail(f"Deployment `{name}` has {ready}/{want} replicas ready ({updated} up to date).{detail}")
     return d
+
+
+def not_restricted(obj: dict) -> str | None:
+    """The first thing that keeps an object's Pods from meeting the `restricted` Pod Security
+    Standard, or None. Covers what the lessons teach; the API server has the last word."""
+    spec = pod_spec(obj)
+    pod_ctx = spec.get("securityContext") or {}
+    if spec.get("hostNetwork") or spec.get("hostPID") or any("hostPath" in v for v in spec.get("volumes", [])):
+        return "the Pod uses the node's own network, processes or files"
+    for c in spec.get("containers", []):
+        ctx = c.get("securityContext") or {}
+        if ctx.get("privileged"):
+            return f"container `{c['name']}` is `privileged`"
+        if ctx.get("runAsNonRoot", pod_ctx.get("runAsNonRoot")) is not True:
+            return "`runAsNonRoot: true` is missing"
+        if ctx.get("allowPrivilegeEscalation") is not False:
+            return f"`allowPrivilegeEscalation: false` is missing in container `{c['name']}`"
+        if "ALL" not in dig(ctx, "capabilities.drop", []):
+            return f"container `{c['name']}` does not drop `ALL` capabilities"
+        if dig(ctx, "seccompProfile.type", dig(pod_ctx, "seccompProfile.type")) not in ("RuntimeDefault", "Localhost"):
+            return "`seccompProfile` with `type: RuntimeDefault` is missing"
+    return None
 
 
 def require_applied(obj: dict, file: str):

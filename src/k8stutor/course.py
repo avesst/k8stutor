@@ -10,6 +10,7 @@ import json
 import random
 import re
 import shutil
+import subprocess
 import threading
 import time
 from dataclasses import dataclass
@@ -26,11 +27,11 @@ Log = Callable[[str], None]
 SECTIONS = [
     ("Foundations", ["bigpicture", "cluster", "pods", "manifests", "labels"]),
     ("Running applications", ["deployments", "rollouts", "shop_web"]),
-    ("Networking and configuration", ["services", "shop_api", "config"]),
-    ("Health and resources", ["probes", "resources"]),
-    ("Storage and batch work", ["storage", "jobs"]),
-    ("Operating the cluster", ["scheduling", "rbac"]),
-    ("Network security and ingress", ["netpol", "ingress"]),
+    ("Networking and configuration", ["services", "shop_api", "config", "probes", "shop_config"]),
+    ("Resources, storage and data", ["resources", "storage", "jobs", "statefulsets", "shop_db"]),
+    ("Control and security", ["scheduling", "rbac", "podsecurity", "netpol", "ingress", "shop_secure"]),
+    ("Packaging and delivery", ["kustomize", "helm", "operators", "gitops"]),
+    ("Running a cluster", ["autoscaling", "monitoring", "nodes"]),
     ("Final challenge", ["troubleshooting"]),
 ]
 
@@ -83,7 +84,7 @@ class Course:
 
     def _load_progress(self) -> dict:
         p = {"lesson": self.lessons[0].id, "step": {}, "done": {}, "hints": {}, "started": [], "setup_done": [],
-             "reviews": {}, "warmed": [], "revisions": {}}
+             "reviews": {}, "warmed": [], "revisions": {}, "kept": []}
         if self.persist and self.progress_file.exists():
             try:
                 p.update(json.loads(self.progress_file.read_text()))
@@ -149,7 +150,27 @@ class Course:
         if i not in self.p["done"].get(lesson.id, []):
             return False
         # The revision that was done is only recorded when it is not the first.
-        return self.p["revisions"].get(f"{lesson.id}:{i}", 1) >= getattr(lesson.steps[i], "revision", 1)
+        return self.p["revisions"].get(f"{lesson.id}:{i}", 1) >= self.revision(lesson, i)
+
+    @staticmethod
+    def revision(lesson: Lesson, i: int) -> int:
+        return max(lesson.revision, getattr(lesson.steps[i], "revision", 1))
+
+    def rewritten(self, lesson: Lesson) -> int:
+        """How many exercises the learner did have been rewritten since. Zero once they chose to
+        keep the lesson as it is."""
+        if self._version(lesson) in self.p["kept"]:
+            return 0
+        g = [i for i in self.gradable(lesson) if i in self.p["done"].get(lesson.id, [])]
+        return sum(not self.is_done(lesson, i) for i in g)
+
+    def _version(self, lesson: Lesson) -> str:
+        return f"{lesson.id}:{sum(self.revision(lesson, i) for i in range(len(lesson.steps)))}"
+
+    def keep(self, lesson: Lesson):
+        """Remember that the learner does not want to start a rewritten lesson over."""
+        self.p["kept"].append(self._version(lesson))
+        self.save()
 
     @staticmethod
     def gradable(lesson: Lesson) -> list[int]:
@@ -174,8 +195,8 @@ class Course:
         done = self.p["done"].setdefault(self.lesson.id, [])
         if self.idx not in done:
             done.append(self.idx)
-        if getattr(self.step, "revision", 1) > 1:
-            self.p["revisions"][f"{self.lesson.id}:{self.idx}"] = self.step.revision
+        if (revision := self.revision(self.lesson, self.idx)) > 1:
+            self.p["revisions"][f"{self.lesson.id}:{self.idx}"] = revision
         self.save()
 
     # ------------------------------------------------------------ warm-up questions
@@ -233,7 +254,11 @@ class Course:
         if not script.strip():
             return True
         self.lesson_dir().mkdir(parents=True, exist_ok=True)
-        r = shell(script, cwd=self.lesson_dir())
+        try:
+            r = shell(script, cwd=self.lesson_dir(), timeout=600)  # a first run may fetch many images
+        except subprocess.TimeoutExpired:
+            log(f"{what} took more than 10 minutes, and was stopped.")
+            return False
         if r.returncode != 0:
             log(f"{what} failed:\n{r.stdout}{r.stderr}")
             return False
@@ -294,11 +319,12 @@ class Course:
 
     def reset(self, lesson: Lesson | None = None, log: Log = _quiet, files: bool = True):
         l = lesson or self.lesson
+        # First the cleanup: a namespace can't be deleted while a node or a controller it needs is broken.
+        if l.cleanup.strip():
+            self._run(l.cleanup, "Lesson cleanup", log)
         if l.namespace:
             log(f"Deleting namespace `{l.namespace}`...")
             Kube().kubectl("delete", "namespace", l.namespace, "--ignore-not-found", "--wait=true", timeout=180)
-        if l.cleanup.strip():
-            self._run(l.cleanup, "Lesson cleanup", log)
         if files and not l.workdir:
             shutil.rmtree(self.lesson_dir(l), ignore_errors=True)
         # Lessons that share the namespace lost their objects too.

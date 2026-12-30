@@ -44,14 +44,25 @@ CONCEPTS: dict[str, str] = {
     "StorageClass": "storage",
     "Job": "jobs",
     "CronJob": "jobs",
+    "StatefulSet": "statefulsets",
     "DaemonSet": "scheduling",
     "taints": "scheduling",
     "ServiceAccount": "rbac",
     "Role": "rbac",
     "RoleBinding": "rbac",
+    "Pod Security": "podsecurity",
     "NetworkPolicy": "netpol",
     "Gateway": "ingress",
     "HTTPRoute": "ingress",
+    "Kustomize": "kustomize",
+    "Helm": "helm",
+    "CustomResourceDefinition": "operators",
+    "operator": "operators",
+    "GitOps": "gitops",
+    "metrics-server": "autoscaling",
+    "HorizontalPodAutoscaler": "autoscaling",
+    "Prometheus": "monitoring",
+    "static Pods": "nodes",
 }
 
 MAP = r"""
@@ -66,11 +77,16 @@ MAP = r"""
    delete         for each Pod   containers via  IPs into        Service
    objects                       containerd      iptables rules  names
 
+   etcd, the API server, the scheduler and the controllers are static Pods: the
+   kubelet of the control plane starts them from files.
+
  WHAT YOU DECLARE      ━━▶ owns      ┄┄▶ selects (labels)      ──▶ refers to (name)
 
    Deployment ━━▶ ReplicaSet ━━▶ Pod ──▶ Node     a rollout = a new ReplicaSet
    DaemonSet ━━━━━━━━━━━━━━━━━━▶ Pod              one per Node (taints can keep
-   CronJob ━━━━▶ Job ━━━━━━━━━━▶ Pod              Pods away); Jobs run to the end
+   StatefulSet ━━━━━━━━━━━━━━━━▶ Pod              Pods away); Jobs run to the end
+   CronJob ━━━━▶ Job ━━━━━━━━━━▶ Pod
+   HorizontalPodAutoscaler ──▶ Deployment         reads metrics-server, sets replicas
 
    Service ┄┄▶ Pod                its EndpointSlice lists the Ready Pods (probes)
    Gateway ◀── HTTPRoute ──▶ Service
@@ -82,6 +98,14 @@ MAP = r"""
    Pod: requests/limits reserve and cap CPU and memory on its Node
 
    A Namespace groups objects; labels are how selectors find them.
+   Its Pod Security label decides which Pods may be created in it.
+
+ WHERE IT COMES FROM
+
+   Kustomize, Helm ──▶ API server       run on your machine, and send plain YAML
+   GitOps: git ──▶ API server           a controller applies what is in git
+   CustomResourceDefinition             adds a new kind; an operator acts on it
+   Prometheus ──▶ Pod                   fetches numbers, and raises alerts
 """
 
 LINKS = """
@@ -117,7 +141,7 @@ def render(state: dict[str, str]) -> Text:
         s = state.get(lesson, "todo")
         style = {"done": "bold green", "current": "bold black on cyan"}.get(s, "grey54")
         text.stylize(style, m.start(), m.end())
-    for header in ("HOW IT RUNS", "WHAT YOU DECLARE"):
+    for header in ("HOW IT RUNS", "WHAT YOU DECLARE", "WHERE IT COMES FROM"):
         i = text.plain.find(header)
         text.stylize("bold cyan", i, i + len(header))
     return text
