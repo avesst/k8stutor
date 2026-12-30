@@ -4,12 +4,16 @@
 [![Runs on kind](https://img.shields.io/badge/runs%20on-kind-326ce5?logo=kubernetes&logoColor=white)](https://kind.sigs.k8s.io/)
 [![License: 0BSD](https://img.shields.io/badge/license-0BSD-green)](LICENSE)
 
-**Learn Kubernetes in your terminal, on a real cluster, by running it, breaking it and
-repairing it.**
+**Kubernetes for Linux system administrators: learn it in your terminal, on a real
+cluster, by running it, breaking it and repairing it.**
 
-k8stutor is an interactive course for Linux system administrators. Its 32 lessons and
-295 exercises run from Pods to GitOps, monitoring and repairing a broken control plane.
-You work on a cluster on your own machine, and the tutor checks each task against it.
+k8stutor is an interactive course geared towards Linux system administrators. It assumes
+that you know your way around a Linux server, but not Kubernetes, and explains new ideas
+through familiar ones such as systemd, cgroups and sudoers.
+
+Its 32 lessons and 295 exercises run from Pods to GitOps, monitoring and repairing a
+broken control plane. You work on a cluster on your own machine, and the tutor checks
+each task against it.
 
 ![The dashboard: lessons grouped by topic, with progress for each](docs/images/dashboard.svg)
 
